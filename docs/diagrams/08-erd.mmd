@@ -1,0 +1,75 @@
+erDiagram
+  PROJECTS ||--o{ PLANS : "has versions"
+  PROJECTS ||--o{ APPROVALS : "approved by"
+  PROJECTS ||--o{ RUNS : "built by"
+  PROJECTS ||--o{ EVENTS : "audited by"
+  PROJECTS ||--o{ PROVIDER_CALLS : "spends"
+  RUNS ||--o{ QUALITY_RESULTS : "tested in"
+  RUNS ||--o{ ARTIFACTS : "produces"
+  PROJECTS {
+    string id PK
+    string request_key UK
+    text idea
+    string kind
+    string web_profile
+    string state
+    int plan_version
+    string active_run
+    bool archived
+  }
+  PLANS {
+    string id PK
+    string project_id FK
+    int version
+    string digest
+    json output
+    text feedback
+  }
+  APPROVALS {
+    string id PK
+    string project_id FK
+    int version
+    string digest
+    string stage
+  }
+  RUNS {
+    string id PK
+    string project_id FK
+    int plan_version
+    string state
+    int repairs
+    string provider
+    text error
+  }
+  EVENTS {
+    string id PK
+    string project_id FK
+    string run_id
+    string agent
+    text message
+    json output
+  }
+  QUALITY_RESULTS {
+    string id PK
+    string run_id FK
+    int attempt
+    json result
+  }
+  ARTIFACTS {
+    string id PK
+    string run_id FK
+    int attempt
+    string path
+    string sha256
+    int size
+  }
+  PROVIDER_CALLS {
+    string id PK
+    string project_id FK
+    string agent
+    string provider
+    string model
+    int tokens
+    int latency_ms
+    string outcome
+  }

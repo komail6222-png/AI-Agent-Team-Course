@@ -1,0 +1,160 @@
+"""Independent black-box acceptance checks for the configured WSGI application."""
+import csv
+import io
+import json
+from pathlib import Path
+from urllib.parse import urlencode
+
+import pytest
+from app import application
+
+SPEC = json.loads((Path(__file__).resolve().parents[1] / 'APPLICATION_SPEC.json').read_text(encoding='utf-8'))
+ENTITIES = SPEC['entities']
+
+
+def request(path='/api/state', data=None):
+    raw = urlencode(data or {}).encode()
+    response = {}
+    def start(status, headers):
+        response.update(status=int(status.split()[0]), headers=dict(headers))
+    body = b''.join(application({'REQUEST_METHOD': 'POST' if data is not None else 'GET', 'PATH_INFO': path,
+        'CONTENT_LENGTH': str(len(raw)), 'CONTENT_TYPE': 'application/x-www-form-urlencoded', 'wsgi.input': io.BytesIO(raw)}, start))
+    return response['status'], response['headers'], body
+
+
+def state():
+    status, _, body = request()
+    assert status == 200
+    return json.loads(body)
+
+
+@pytest.fixture(autouse=True)
+def empty_storage(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    Path('state.json').write_text(json.dumps({'records': {e['key']: [] for e in ENTITIES}, 'next_id': {e['key']: 1 for e in ENTITIES}}))
+
+
+def valid(entity):
+    data = {'action': 'create'}
+    for f in entity['fields']:
+        if f['type'] == 'choice':
+            value = f['choices'][0]
+        elif f['type'] == 'date':
+            value = '2026-11-15'
+        elif f['type'] == 'number':
+            value = str(f['minimum'])
+        elif f['type'] == 'reference':
+            value = '1'
+        else:
+            value = 'Acceptance ' + f['name']
+        data[f['name']] = value
+    return data
+
+
+def prepare():
+    for e in ENTITIES:
+        assert request('/api/records/' + e['key'], valid(e))[0] == 200
+
+
+def test_seed_data_is_valid_and_persistent():
+    Path('state.json').unlink()
+    first = state()
+    assert first == state()
+    assert all(len(first['records'][e['key']]) == len(e['seed_rows']) for e in ENTITIES)
+
+
+@pytest.mark.parametrize('entity', ENTITIES, ids=lambda e:e['key'])
+def test_create_update_persist_and_export(entity):
+    prepare()
+    key = entity['key']
+    row = state()['records'][key][0]
+    assert row['id'] == 1 and row[entity['title_field']] == valid(entity)[entity['title_field']]
+    data = {**row, 'action':'update', entity['title_field']:'Edited acceptance record'}
+    assert request('/api/records/' + key, data)[0] == 200
+    assert state()['records'][key][0][entity['title_field']] == 'Edited acceptance record'
+    status, headers, body = request('/api/export/' + key)
+    assert status == 200 and headers['Content-Type'].startswith('text/csv')
+    csv_rows = list(csv.DictReader(io.StringIO(body.decode('utf-8-sig'))))
+    assert csv_rows[0][entity['title_field']] == 'Edited acceptance record'
+
+
+@pytest.mark.parametrize('entity', ENTITIES, ids=lambda e:e['key'])
+def test_invalid_values_are_nonmutating(entity):
+    prepare()
+    before = Path('state.json').read_bytes()
+    path = '/api/records/' + entity['key']
+    for f in entity['fields']:
+        bad = None
+        if f['required']:
+            assert request(path, {**valid(entity), f['name']:''})[0] == 400
+        if f['type'] == 'choice':
+            bad = '__not_a_choice__'
+        elif f['type'] == 'number':
+            bad = 'NaN'
+        elif f['type'] == 'date':
+            bad = '2026-02-30'
+        elif f['type'] == 'reference':
+            bad = '999999'
+        else:
+            bad = 'x' * 2100
+        assert request(path, {**valid(entity), f['name']:bad})[0] == 400
+        assert Path('state.json').read_bytes() == before
+        if f['type'] == 'number':
+            for malicious in ('1e-999999999', '1e999999999', '-Infinity'):
+                assert request(path, {**valid(entity), f['name']:malicious})[0] == 400
+                assert Path('state.json').read_bytes() == before
+    assert request(path, {'action':'update', 'id':999999})[0] == 404
+    assert request(path, {'action':'delete', 'id':999999})[0] == 404
+    assert Path('state.json').read_bytes() == before
+
+
+def test_unique_rules_and_references():
+    prepare()
+    for e in ENTITIES:
+        path = '/api/records/' + e['key']
+        for group in e['unique_together']:
+            before = Path('state.json').read_bytes()
+            data = {**valid(e), e['title_field']:'Distinct title'}
+            for name in group:
+                data[name] = state()['records'][e['key']][0][name]
+            assert request(path, data)[0] == 409
+            assert Path('state.json').read_bytes() == before
+        for f in e['fields']:
+            if f['type'] == 'reference':
+                before = Path('state.json').read_bytes()
+                assert request('/api/records/' + f['reference'], {'action':'delete','id':1})[0] == 409
+                assert Path('state.json').read_bytes() == before
+
+
+def test_delete_and_ids_are_never_reused():
+    prepare()
+    # Delete dependents first so that valid relation constraints remain satisfied.
+    for e in reversed(ENTITIES):
+        assert request('/api/records/' + e['key'], {'action':'delete','id':1})[0] == 200
+    assert all(not rows for rows in state()['records'].values())
+    for e in ENTITIES:
+        data = valid(e)
+        for f in e['fields']:
+            if f['type'] == 'reference':
+                data[f['name']] = '2'
+        assert request('/api/records/' + e['key'], data)[0] == 200
+        assert state()['records'][e['key']][0]['id'] == 2
+
+
+def test_static_assets_and_missing_routes():
+    assert request('/')[0] == 200
+    assert b'static/app.js' in request('/')[2]
+    assert request('/static/app.js')[1]['Content-Type'] == 'application/javascript'
+    assert request('/static/style.css')[1]['Content-Type'] == 'text/css'
+    assert request('/static/../APPLICATION_SPEC.json')[0] == 404
+    assert request('/api/records/unknown', {'action':'create'})[0] == 404
+    assert request('/api/export/unknown')[0] == 404
+
+
+def test_csv_formula_values_are_escaped():
+    prepare()
+    e = ENTITIES[-1]
+    row = state()['records'][e['key']][0]
+    assert request('/api/records/' + e['key'], {**row, 'action':'update', e['title_field']:'=2+3'})[0] == 200
+    rows = list(csv.DictReader(io.StringIO(request('/api/export/' + e['key'])[2].decode('utf-8-sig'))))
+    assert rows[0][e['title_field']] == "'=2+3"

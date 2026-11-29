@@ -1,0 +1,46 @@
+flowchart TB
+  subgraph UI["Presentation layer"]
+    WS["Workspace UI<br/>HTML · CSS · JS · EN/AR · light/dark"]
+  end
+  subgraph API["Controller layer"]
+    MAIN["FastAPI controller<br/>main.py :8000"]
+    GW["Preview gateway<br/>preview_gateway.py :8002"]
+  end
+  subgraph ORCH["Orchestration layer"]
+    SVC["ProjectService<br/>service.py"]
+    WF["LangGraph workflow<br/>workflow.py"]
+  end
+  subgraph AG["Agent layer: exactly three identities"]
+    PL["Planning"]
+    DEV["Development"]
+    QA["Quality"]
+  end
+  subgraph SUP["Supporting components"]
+    CON["Contracts & runtimes<br/>application · storefront · custom API-v2<br/>staged / constrained Planning"]
+    FE["Frontend runtime & bindings<br/>frontend_runtime · frontend_bindings"]
+    QC["Quality cases & defect reports<br/>quality_cases · quality_reports"]
+    PRV["Provider adapters<br/>mock · OpenAI · Ollama"]
+    EXP["Expertise packs<br/>hash-pinned"]
+    ART["ArtifactStore"]
+    SBX["DockerSandbox"]
+    PM["PreviewManager"]
+    PWA["Mobile (PWA) export<br/>pwa_delivery"]
+  end
+  DB[("MySQL")]
+  WS --> MAIN
+  WS -. "isolated origin" .-> GW
+  MAIN --> SVC
+  SVC --> WF
+  WF --> DEV
+  WF --> QA
+  SVC --> PL
+  PL & DEV & QA --> PRV
+  PL & DEV --> CON
+  DEV --> FE
+  QA --> QC
+  PRV --> EXP
+  QA --> SBX
+  SVC --> ART
+  SVC --> PWA
+  SVC --> DB
+  GW --> PM --> SBX

@@ -1,0 +1,23 @@
+flowchart LR
+  subgraph S1["Phase 1: backend first"]
+    direction TB
+    A["Approved custom API-v2 contract<br/>(combined, staged or constrained Planning)"] --> B["Development writes domain.py"]
+    B --> C{"Static screens pass?"}
+    C -- "no: one correction" --> B
+    C -- yes --> D["Quality: independent tests<br/>or typed cases compiled to tests"]
+    D --> E["Checkpoint 300+n verified,<br/>run in Docker, verified again"]
+    E --> F{"Result"}
+    F -- "failed, repairs left<br/>(test bytes frozen)" --> B
+    F -- "failed, exhausted" --> H["needs_review"]
+    F -- "blocked" --> G["blocked: retry same checkpoint"]
+  end
+  subgraph S2["Phase 2: browser files and delivery"]
+    direction TB
+    I["Development writes HTML<br/>from route-bound form recipes"] --> I2["Bindings derived from HTML;<br/>reviewed runtime prefix + JS render code"]
+    I2 --> J["Full checkpoint n re-tested in Docker"]
+    J --> K["Quality guides and consistency review"]
+    K --> L["Human source review bound to hashes"]
+    L --> M["Isolated preview, ZIP, optional PWA copy"]
+    I2 -- "rejected twice" --> R["needs_review: one explicit frontend retry<br/>(drafts quarantined at 210+n)"]
+  end
+  F -- passed --> I

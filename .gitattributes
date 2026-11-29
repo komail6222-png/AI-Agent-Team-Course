@@ -1,0 +1,5 @@
+# Skill integrity uses exact bytes; keep pinned instructions portable across checkouts.
+app/skill_packs/** text eol=lf
+# Preserve the exact pinned upstream reference/license, including their final blank line.
+app/skill_packs/frontend-design/LICENSE.txt whitespace=-blank-at-eof
+app/skill_packs/frontend-design/SKILL.md whitespace=-blank-at-eof

@@ -1,0 +1,190 @@
+"""Template-assisted local web prototype. Python standard library only; single-user JSON storage."""
+import csv
+import html
+import io
+import json
+from pathlib import Path
+from urllib.parse import parse_qs
+from wsgiref.simple_server import make_server
+
+SPEC = json.loads(Path(__file__).with_name('APP_BLUEPRINT.json').read_text(encoding='utf-8'))
+FIELDS = SPEC['fields']
+DATA_FILE = Path('data.json')
+
+
+def esc(value):
+    return html.escape(str(value), quote=True)
+
+
+def load():
+    if DATA_FILE.exists():
+        return json.loads(DATA_FILE.read_text(encoding='utf-8'))
+    return {'next_id': 1, 'items': []}
+
+
+def save(state):
+    DATA_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding='utf-8')
+
+
+def values(form):
+    result = {}
+    for field in FIELDS:
+        value = form.get(field['name'], [''])[0].strip()
+        if field['required'] and not value:
+            raise ValueError(field['label'] + ' is required.')
+        if len(value) > 1000:
+            raise ValueError(field['label'] + ' is too long.')
+        if field['type'] == 'choice' and value not in field['choices']:
+            raise ValueError('Choose a valid ' + field['label'].lower() + '.')
+        result[field['name']] = value
+    return result
+
+
+def inputs(item=None):
+    item = item or {}
+    parts = []
+    for field in FIELDS:
+        name, label = esc(field['name']), esc(field['label'])
+        value = item.get(field['name'], field['default'])
+        required = ' required' if field['required'] else ''
+        if field['type'] == 'choice':
+            options = ''.join('<option value="' + esc(option) + '"' +
+                              (' selected' if value == option else '') + '>' + esc(option.title()) + '</option>'
+                              for option in field['choices'])
+            control = '<select name="' + name + '"' + required + '>' + options + '</select>'
+        else:
+            control = '<input name="' + name + '" value="' + esc(value) + '" maxlength="1000"' + required + '>'
+        parts.append('<label>' + label + control + '</label>')
+    return ''.join(parts)
+
+
+CSS = '''*{box-sizing:border-box}body{margin:0;background:#f3f6f4;color:#1e3430;font:16px system-ui,sans-serif}
+main{max-width:1120px;margin:auto;padding:32px 20px}h1{font-size:36px;margin:8px 0}h2{font-size:20px}
+.eyebrow{font-size:12px;letter-spacing:2px;color:#26765e}.muted{color:#637770}.card{background:white;border:1px solid #dae5df;border-radius:16px;padding:22px;margin:18px 0}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.stat{background:#deeee5;border-radius:12px;padding:18px}.stat strong{display:block;font-size:30px}
+form.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;align-items:end}label{display:block;font-size:14px}
+input,select{width:100%;padding:12px;border:1px solid #b9cec4;border-radius:8px;margin-top:7px;font:inherit;background:white}
+button,.button{display:inline-block;padding:11px 16px;background:#24775e;color:white;border:0;border-radius:8px;font:inherit;text-decoration:none;cursor:pointer}
+.subtle{background:#e5eee9;color:#26513f}.danger{background:#fae8e3;color:#913b28}.toolbar{display:flex;gap:12px;flex-wrap:wrap;align-items:end}
+.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:14px 10px;border-bottom:1px solid #e2eae5;vertical-align:middle}
+th{color:#637770;font-size:12px;text-transform:uppercase}td.actions{min-width:240px}.actions form{display:inline}.actions button,.actions a{padding:7px 10px;font-size:13px;margin:2px}
+.tag{padding:4px 9px;background:#e4f1e9;border-radius:20px;font-size:12px}.empty{padding:28px;text-align:center;color:#637770}.error{padding:16px;background:#fae8e3;border-radius:10px}
+@media(max-width:600px){main{padding:20px 12px}h1{font-size:28px}.card{padding:16px}.stat{padding:12px}.stat strong{font-size:24px}.toolbar form{width:100%}}
+'''
+
+
+def page(state, query=None, editing=None, error=''):
+    query = query or {}
+    items = state['items']
+    total = len(items)
+    completed = sum(item['completed'] for item in items)
+    search = query.get('q', [''])[0].strip()
+    status = query.get('status', ['all'])[0]
+    visible = [item for item in items if
+               (not search or any(search.casefold() in str(item[field['name']]).casefold() for field in FIELDS))
+               and (status == 'all' or status == 'completed' and item['completed']
+                    or status == 'active' and not item['completed'])]
+    rows = []
+    for item in visible:
+        identity = str(item['id'])
+        row = '<tr data-id="' + identity + '"><td>#' + identity + '</td>'
+        row += ''.join('<td>' + esc(item[field['name']]) + '</td>' for field in FIELDS)
+        row += '<td><span class="tag">' + ('Completed' if item['completed'] else 'Active') + '</span></td>'
+        row += '<td class="actions"><a class="button subtle" href="/edit?id=' + identity + '">Edit</a>'
+        for action, label, style in [('toggle', 'Mark active' if item['completed'] else 'Complete', 'subtle'),
+                                     ('delete', 'Delete', 'danger')]:
+            row += '<form method="post" action="/' + action + '"><input type="hidden" name="id" value="' + identity + '"><button class="' + style + '">' + label + '</button></form>'
+        rows.append(row + '</td></tr>')
+    heading = ''.join('<th>' + esc(field['label']) + '</th>' for field in FIELDS)
+    if not rows:
+        rows = ['<tr><td colspan="' + str(len(FIELDS) + 3) + '" class="empty">No matching records. Add your first one or change the filters.</td></tr>']
+    status_options = ''.join('<option value="' + choice + '"' + (' selected' if status == choice else '') + '>' + choice.title() + '</option>'
+                             for choice in ['all', 'active', 'completed'])
+    create = ('<h2>' + ('Edit record' if editing else 'Add ' + esc(SPEC['collection_label'])) + '</h2>'
+              '<form class="grid" method="post" action="/' + ('edit' if editing else 'create') + '">' +
+              ('<input type="hidden" name="id" value="' + str(editing['id']) + '">' if editing else '') +
+              inputs(editing) + '<button>' + ('Save changes' if editing else 'Add record') + '</button></form>')
+    return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<title>' + esc(SPEC['title']) + '</title><style>' + CSS + '</style></head><body><main>'
+            '<span class="eyebrow">YOUR LOCAL WORKSPACE</span><h1>' + esc(SPEC['title']) + '</h1>'
+            '<p class="muted">' + esc(SPEC['collection_label']) + ' · a template-assisted Python web prototype</p>'
+            '<div class="stats"><div class="stat">Total<strong id="total-count">' + str(total) + '</strong></div>'
+            '<div class="stat">Active<strong id="active-count">' + str(total - completed) + '</strong></div>'
+            '<div class="stat">Completed<strong id="completed-count">' + str(completed) + '</strong></div></div>'
+            + ('<p class="error" role="alert">' + esc(error) + '</p>' if error else '') +
+            '<section class="card">' + create + '</section><section class="card"><div class="toolbar">'
+            '<form class="toolbar" method="get" action="/"><label>Search<input name="q" value="' + esc(search) + '"></label>'
+            '<label>Status<select name="status">' + status_options + '</select></label><button>Apply filters</button>'
+            '<a class="button subtle" href="/">Reset</a></form><a class="button subtle" href="/export">Export CSV</a></div>'
+            '<div class="table-wrap"><table><thead><tr><th>ID</th>' + heading + '<th>Status</th><th>Actions</th></tr></thead><tbody>'
+            + ''.join(rows) + '</tbody></table></div></section><p class="muted">Single-user JSON storage. No accounts, external services or JavaScript.</p>'
+            '</main></body></html>')
+
+
+def application(environ, start_response):
+    state = load()
+    method, path = environ.get('REQUEST_METHOD', 'GET'), environ.get('PATH_INFO', '/')
+    query = parse_qs(environ.get('QUERY_STRING', ''), keep_blank_values=True)
+    if method == 'POST':
+        length = int(environ.get('CONTENT_LENGTH', '0') or 0)
+        if length > 16000:
+            start_response('413 Payload Too Large', [('Content-Type', 'text/plain')])
+            return [b'Form is too large.']
+        form = parse_qs(environ['wsgi.input'].read(length).decode('utf-8'), keep_blank_values=True)
+        try:
+            if path == '/create':
+                item = dict(values(form), id=state['next_id'], completed=False)
+                state['next_id'] += 1
+                state['items'].append(item)
+            elif path in {'/edit', '/toggle', '/delete'}:
+                identity = int(form.get('id', [''])[0])
+                item = next((item for item in state['items'] if item['id'] == identity), None)
+                if item is None:
+                    raise LookupError('Record not found. No records were changed.')
+                if path == '/edit':
+                    item.update(values(form))
+                elif path == '/toggle':
+                    item['completed'] = not item['completed']
+                else:
+                    state['items'].remove(item)
+            else:
+                raise LookupError('Page not found.')
+            save(state)
+            start_response('303 See Other', [('Location', '/')])
+            return [b'']
+        except (ValueError, LookupError) as error:
+            status = '404 Not Found' if isinstance(error, LookupError) else '400 Bad Request'
+            start_response(status, [('Content-Type', 'text/html; charset=utf-8')])
+            return [page(state, error=str(error)).encode('utf-8')]
+    if method != 'GET':
+        start_response('405 Method Not Allowed', [('Content-Type', 'text/plain')])
+        return [b'Unsupported method.']
+    if path == '/export':
+        output = io.StringIO(newline='')
+        writer = csv.writer(output)
+        writer.writerow(['id'] + [field['name'] for field in FIELDS] + ['completed'])
+        for item in state['items']:
+            writer.writerow([item['id']] + [item[field['name']] for field in FIELDS] + [item['completed']])
+        start_response('200 OK', [('Content-Type', 'text/csv; charset=utf-8'),
+                                 ('Content-Disposition', 'attachment; filename="records.csv"')])
+        return [output.getvalue().encode('utf-8')]
+    editing = None
+    if path == '/edit':
+        try:
+            identity = int(query.get('id', [''])[0])
+            editing = next((item for item in state['items'] if item['id'] == identity), None)
+        except ValueError:
+            editing = None
+        if editing is None:
+            start_response('404 Not Found', [('Content-Type', 'text/html; charset=utf-8')])
+            return [page(state, error='Record not found.').encode('utf-8')]
+    elif path != '/':
+        start_response('404 Not Found', [('Content-Type', 'text/plain')])
+        return [b'Page not found.']
+    start_response('200 OK', [('Content-Type', 'text/html; charset=utf-8')])
+    return [page(state, query, editing).encode('utf-8')]
+
+
+if __name__ == '__main__':
+    with make_server('127.0.0.1', 8080, application) as server:
+        server.serve_forever()

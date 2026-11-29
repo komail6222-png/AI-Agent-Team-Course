@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "skills": [
+    {
+      "id": "product-discovery",
+      "title": "Product discovery",
+      "roles": [
+        "Planning"
+      ],
+      "entry": "product-discovery/SKILL.md",
+      "license": "project",
+      "source": null,
+      "revision": "2",
+      "files": {
+        "product-discovery/SKILL.md": "948d6624e5330482c96e40c2a2e84b2fdda5454739a514d4061bde54a2d785d7"
+      }
+    },
+    {
+      "id": "contract-engineering",
+      "title": "Contract engineering",
+      "roles": [
+        "Planning",
+        "Development"
+      ],
+      "entry": "contract-engineering/SKILL.md",
+      "license": "project",
+      "source": null,
+      "revision": "2",
+      "files": {
+        "contract-engineering/SKILL.md": "771746a86618e1b771ee04743be74ee71a5a0bf301f6a7af4582838fda05591f"
+      }
+    },
+    {
+      "id": "frontend-design",
+      "title": "Frontend design",
+      "roles": [
+        "Planning",
+        "Development"
+      ],
+      "entry": "frontend-design/ADAPTER.md",
+      "license": "Apache-2.0",
+      "source": "https://github.com/anthropics/skills/blob/41bbe19d1a1a7eaab5e7bb9050a417e5c6cffc8f/skills/frontend-design/SKILL.md",
+      "revision": "41bbe19d1a1a7eaab5e7bb9050a417e5c6cffc8f",
+      "files": {
+        "frontend-design/ADAPTER.md": "a7909dcdd779ad12fd49aa08f03f7d2a48a3b9d1665e93f199ca0cdf15423fed",
+        "frontend-design/LICENSE.txt": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
+        "frontend-design/SKILL.md": "d13da26c72b1a4e2a7a767904bccdc3f7fd2b62628aea89341a40c60d1191813"
+      }
+    },
+    {
+      "id": "acceptance-quality",
+      "title": "Acceptance and guides",
+      "roles": [
+        "Quality"
+      ],
+      "entry": "acceptance-quality/SKILL.md",
+      "license": "project",
+      "source": null,
+      "revision": "1",
+      "files": {
+        "acceptance-quality/SKILL.md": "b5385dedcb3122f17b548848e0e17e0d57a2d802ae0aa1f0584cda9c42ca79ff"
+      }
+    }
+  ]
+}

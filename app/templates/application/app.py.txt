@@ -1,0 +1,171 @@
+"""Reviewed standard-library runtime for an AI-designed multi-entity prototype."""
+import csv
+import io
+import json
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from urllib.parse import parse_qs
+
+BASE = Path(__file__).resolve().parent
+SPEC = json.loads((BASE / 'APPLICATION_SPEC.json').read_text(encoding='utf-8'))
+ENTITIES = {entity['key']: entity for entity in SPEC['entities']}
+STATE = Path('state.json')
+
+
+class Invalid(ValueError):
+    def __init__(self, message, status=400):
+        self.status = status
+        super().__init__(message)
+
+
+def normalize(entity, values, state, ignore_id=None):
+    output = {}
+    for field in entity['fields']:
+        name, kind = field['name'], field['type']
+        value = str(values.get(name, '')).strip()
+        if not value:
+            if field['required']:
+                raise Invalid(field['label'] + ' is required.')
+            output[name] = ''
+            continue
+        if len(value) > (2000 if kind == 'longtext' else 200):
+            raise Invalid(field['label'] + ' is too long.')
+        if kind == 'choice' and value not in field['choices']:
+            raise Invalid(field['label'] + ' must be an allowed choice.')
+        if kind == 'number':
+            try:
+                number = Decimal(value)
+                if not number.is_finite() or not Decimal(str(field['minimum'])) <= number <= Decimal(str(field['maximum'])):
+                    raise Invalid(field['label'] + ' is outside its numeric range.')
+                if abs(number.as_tuple().exponent) > 200:
+                    raise Invalid(field['label'] + ' has an unsupported numeric exponent.')
+                rounded = number.quantize(Decimal('0.000001'))
+                if number != rounded:
+                    raise Invalid(field['label'] + ' supports at most 6 decimal places.')
+                value = format(rounded.normalize(), 'f')
+            except InvalidOperation:
+                raise Invalid(field['label'] + ' must be a number.') from None
+        if kind == 'date':
+            try:
+                if date.fromisoformat(value).isoformat() != value:
+                    raise ValueError()
+            except ValueError:
+                raise Invalid(field['label'] + ' must be a valid YYYY-MM-DD date.') from None
+        if kind == 'reference':
+            if not value.isdigit() or not any(str(row['id']) == value for row in state['records'][field['reference']]):
+                raise Invalid(field['label'] + ' must refer to an existing record.')
+            value = str(int(value))
+        output[name] = value
+    for group in entity['unique_together']:
+        # Empty optional values do not occupy a unique slot.
+        if all(output[name] for name in group) and any(row['id'] != ignore_id and all(row[name] == output[name] for name in group) for row in state['records'][entity['key']]):
+            raise Invalid('A record already uses this unique combination: ' + ', '.join(group), 409)
+    return output
+
+
+def load():
+    if STATE.exists():
+        return json.loads(STATE.read_text(encoding='utf-8'))
+    state = {'records': {key: [] for key in ENTITIES}, 'next_id': {key: 1 for key in ENTITIES}}
+    for entity in SPEC['entities']:
+        for values in entity['seed_rows']:
+            row = normalize(entity, dict(zip((f['name'] for f in entity['fields']), values)), state)
+            key = entity['key']
+            row['id'] = state['next_id'][key]
+            state['next_id'][key] += 1
+            state['records'][key].append(row)
+    save(state)
+    return state
+
+
+def save(state):
+    data = json.dumps(state, ensure_ascii=False)
+    if len(data.encode()) > 60000:
+        raise Invalid('Demo storage is full. Export or delete records.', 409)
+    temporary = STATE.with_suffix('.tmp')
+    temporary.write_text(data, encoding='utf-8')
+    temporary.replace(STATE)
+
+
+def application(environ, start_response):
+    path = environ.get('PATH_INFO', '/')
+    method = environ.get('REQUEST_METHOD', 'GET')
+    status, content_type = 200, 'application/json; charset=utf-8'
+    try:
+        if method == 'GET' and (path == '/' or path.startswith('/static/')):
+            allowed = {'/': ('static/index.html', 'text/html'), '/static/app.js': ('static/app.js', 'application/javascript'), '/static/style.css': ('static/style.css', 'text/css')}
+            if path not in allowed:
+                raise Invalid('Page not found.', 404)
+            filename, content_type = allowed[path]
+            body = (BASE / filename).read_bytes()
+        elif method == 'GET' and path == '/api/state':
+            state = load()
+            body = json.dumps({'spec': SPEC, 'records': state['records']}, ensure_ascii=False).encode()
+        elif method == 'GET' and path.startswith('/api/export/'):
+            key = path.removeprefix('/api/export/')
+            if key not in ENTITIES:
+                raise Invalid('Unknown collection.', 404)
+            entity = ENTITIES[key]
+            stream = io.StringIO(newline='')
+            writer = csv.writer(stream)
+            names = ['id'] + [f['name'] for f in entity['fields']]
+            writer.writerow(names)
+            for row in load()['records'][key]:
+                writer.writerow([("'" + str(row.get(name, ''))) if str(row.get(name, '')).startswith(('=', '+', '-', '@')) else row.get(name, '') for name in names])
+            content_type, body = 'text/csv; charset=utf-8', stream.getvalue().encode('utf-8-sig')
+        elif method == 'POST' and path.startswith('/api/records/'):
+            key = path.removeprefix('/api/records/')
+            if key not in ENTITIES:
+                raise Invalid('Unknown collection.', 404)
+            if environ.get('CONTENT_TYPE', '').split(';')[0] != 'application/x-www-form-urlencoded':
+                raise Invalid('Use URL-encoded form data.', 415)
+            length = int(environ.get('CONTENT_LENGTH') or 0)
+            if not 0 <= length <= 16000:
+                raise Invalid('Request is too large.', 413)
+            values = {k: v[-1] for k, v in parse_qs(environ['wsgi.input'].read(length).decode('utf-8'), keep_blank_values=True, max_num_fields=30).items()}
+            action, entity, state = values.get('action', ''), ENTITIES[key], load()
+            rows = state['records'][key]
+            if action == 'create':
+                if len(rows) >= 150:
+                    raise Invalid('Collection demo limit reached.', 409)
+                row = normalize(entity, values, state)
+                row['id'] = state['next_id'][key]
+                state['next_id'][key] += 1
+                rows.append(row)
+            elif action in {'update', 'delete'}:
+                row = next((r for r in rows if str(r['id']) == values.get('id')), None)
+                if row is None:
+                    raise Invalid('Record not found.', 404)
+                if action == 'update':
+                    row.update(normalize(entity, values, state, row['id']))
+                else:
+                    for other in SPEC['entities']:
+                        for field in other['fields']:
+                            if field['type'] == 'reference' and field['reference'] == key and any(r[field['name']] == str(row['id']) for r in state['records'][other['key']]):
+                                raise Invalid('Delete related records first.', 409)
+                    rows.remove(row)
+            else:
+                raise Invalid('Unknown action.')
+            save(state)
+            body = json.dumps({'ok': True, 'records': state['records']}, ensure_ascii=False).encode()
+        else:
+            raise Invalid('Route not found.', 404)
+    except Invalid as error:
+        status, body = error.status, json.dumps({'error': str(error)}).encode()
+        content_type = 'application/json; charset=utf-8'
+    except (ValueError, UnicodeError):
+        status, body = 400, b'{"error":"Invalid request data."}'
+        content_type = 'application/json; charset=utf-8'
+    labels = {200: 'OK', 400: 'Bad Request', 404: 'Not Found', 409: 'Conflict', 413: 'Content Too Large', 415: 'Unsupported Media Type'}
+    headers = [('Content-Type', content_type), ('Cache-Control', 'no-store'), ('X-Content-Type-Options', 'nosniff')]
+    if content_type.startswith('text/csv'):
+        headers.append(('Content-Disposition', 'attachment; filename="records.csv"'))
+    start_response(str(status) + ' ' + labels[status], headers)
+    return [body]
+
+
+if __name__ == '__main__':
+    from wsgiref.simple_server import make_server
+    with make_server('127.0.0.1', 8080, application) as server:
+        server.serve_forever()

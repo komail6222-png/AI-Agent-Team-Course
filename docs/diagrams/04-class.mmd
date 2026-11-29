@@ -1,0 +1,83 @@
+classDiagram
+  direction LR
+  class ProjectService {
+    +create(CreateProject)
+    +revise(id, RevisePlan)
+    +approve(id, ApprovePlan)
+    +queue(id)
+    +make_plan(run_id)
+    +execute(run_id)
+    +generate(run_id)
+    +test(run_id)
+    +document(run_id)
+    +snapshot(id)
+    +download(id)
+    +download_mobile(id)
+    +revise_custom_contract(id, edit)
+    +queue_frontend(id, RetryFrontendRequest)
+    +delete_project(id)
+    -_call(project_id)
+  }
+  class PlanningAgent {
+    +name = "Planning"
+    +execute(call, context) Plan
+  }
+  class DevelopmentAgent {
+    +name = "Development"
+    +execute(call, context) CodeOutput
+    +custom_backend(call, context)
+    +custom_frontend(call, context, output)
+  }
+  class QualityAgent {
+    +name = "Quality"
+    +test(sandbox, directory) QualityResult
+    +custom_backend_tests(call, context, output)
+    +prepare_custom_tests(call, context, output)
+    +document(call, context) Documentation
+  }
+  class Provider {
+    <<interface>>
+    +name
+    +model
+    +complete(stage, schema, context, system)
+  }
+  class MockProvider
+  class OpenAIProvider
+  class OllamaProvider
+  class DockerSandbox {
+    +readiness()
+    +check(directory) QualityResult
+  }
+  class ArtifactStore {
+    +write(run_id, attempt, files)
+    +read(run_id, attempt, path)
+    +archive(run_id, attempt, records)
+  }
+  class Plan {
+    title
+    kind
+    requirements: Requirement[1..20]
+    design
+    assumptions
+    clarifications
+    +digest()
+  }
+  class QualityResult {
+    status
+    executed
+    exit_code
+    log
+    findings
+  }
+  ProjectService --> PlanningAgent
+  ProjectService --> DevelopmentAgent
+  ProjectService --> QualityAgent
+  ProjectService --> ArtifactStore
+  ProjectService --> DockerSandbox
+  ProjectService --> Provider
+  Provider <|.. MockProvider
+  Provider <|.. OpenAIProvider
+  Provider <|.. OllamaProvider
+  PlanningAgent ..> Plan : produces
+  QualityAgent ..> QualityResult : produces
+  QualityAgent ..> DockerSandbox : uses

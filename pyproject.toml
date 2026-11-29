@@ -1,0 +1,41 @@
+[project]
+name = "ai-agent-team"
+version = "0.1.0"
+description = "Three-agent software development workflow with explicit approvals and isolated quality checks"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+  "fastapi>=0.115,<1",
+  "uvicorn[standard]>=0.34,<1",
+  "sqlalchemy>=2.0,<2.1",
+  "pymysql[rsa]>=1.1,<2",
+  "alembic>=1.14,<2",
+  "pydantic-settings>=2.7,<3",
+  # This Windows environment blocks uuid-utils' native DLL used by newer LangChain releases.
+  "langgraph==1.1.0",
+  "langchain-core==1.1.0",
+  "langsmith==0.4.20",
+  "langgraph-checkpoint==3.0.1",
+  "openai>=2,<3",
+  "httpx>=0.28,<1",
+  "jiter==0.10.0",
+  "jinja2>=3.1,<4",
+]
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "ruff>=0.11,<1", "playwright>=1.50,<2"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = ["docker: requires Docker and the prebuilt sandbox image", "mysql: requires a dedicated MySQL test database"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+
+[tool.uv]
+# OneDrive does not support the cache hardlinks used by uv's default installer.
+link-mode = "copy"

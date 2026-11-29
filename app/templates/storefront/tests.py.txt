@@ -1,0 +1,100 @@
+"""Independent backend invariants; browser interactions are separately verified by Quality evidence."""
+import io
+import json
+from urllib.parse import urlencode
+import pytest
+from pathlib import Path
+from app import application,PRODUCTS,SPEC
+
+@pytest.fixture(autouse=True)
+def isolated(tmp_path,monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+def request(path='/api/state',data=None):
+    body=urlencode(data or {}).encode()
+    result={}
+    def start(status,headers): result['code']=int(status.split()[0]);result['headers']=dict(headers)
+    chunks=application({'REQUEST_METHOD':'POST' if data is not None else 'GET','PATH_INFO':path,
+                        'CONTENT_LENGTH':str(len(body)),'wsgi.input':io.BytesIO(body)},start)
+    raw=b''.join(chunks)
+    return result['code'],json.loads(raw) if result['headers']['Content-Type'].startswith('application/json') else raw
+
+def stocked():
+    return next(key for key,p in PRODUCTS.items() if p['stock']>=2)
+
+def test_catalogue_has_branding_complete_seed_and_local_assets():
+    code,state=request()
+    assert code==200 and len(state['products'])>=4 and state['title']==SPEC['title']
+    assert state['demo'] and state['currency']=='SAR'
+    for p in state['products']:
+        assert p['price_cents']>0 and request('/'+p['image'])[0]==200
+    assert request('/')[0]==200 and request('/static/app.js')[0]==200 and request('/static/style.css')[0]==200
+
+def test_cart_quantities_and_server_totals_persist():
+    key=stocked()
+    assert request('/api/cart',{'id':key,'quantity':2,'price_cents':1})[0]==200
+    state=request()[1]
+    assert state['cart'][key]==2 and state['total_cents']==2*PRODUCTS[key]['price_cents']
+    assert request('/api/cart',{'id':key,'quantity':1})[1]['total_cents']==PRODUCTS[key]['price_cents']
+    assert request('/api/cart',{'id':key,'quantity':0})[1]['cart']=={}
+
+def test_invalid_quantities_unknown_ids_and_stock_do_not_mutate():
+    key=stocked()
+    request('/api/cart',{'id':key,'quantity':1})
+    before=request()[1]
+    for qty in ['-1','1.5','999','eleven','']:
+        assert request('/api/cart',{'id':key,'quantity':qty})[0]==400
+        assert request()[1]==before
+    for endpoint in ['/api/cart','/api/favourite']:
+        assert request(endpoint,{'id':'99999','quantity':1})[0]==404
+        assert request()[1]==before
+
+def test_favourites_toggle_and_survive_reload():
+    key=stocked()
+    request('/api/favourite',{'id':key})
+    assert request()[1]['favourites']==[key]
+    request('/api/favourite',{'id':key})
+    assert request()[1]['favourites']==[]
+
+def test_unavailable_stock_blocks_cart_and_checkout_without_mutation():
+    key=stocked()
+    request('/api/cart',{'id':key,'quantity':1})
+    disk=json.loads(Path('state.json').read_text())
+    disk['stock'][key]=0
+    Path('state.json').write_text(json.dumps(disk))
+    before=request()[1]
+    assert request('/api/cart',{'id':key,'quantity':1})[0]==400
+    assert request('/api/checkout',{'customer':'Demo'})[0]==400
+    assert request()[1]==before
+
+def test_checkout_validates_before_mutation_and_records_no_payment_order():
+    key=stocked()
+    assert request('/api/checkout',{'customer':'Demo user'})[0]==400
+    request('/api/cart',{'id':key,'quantity':2})
+    before=request()[1]
+    assert request('/api/checkout',{'customer':' '})[0]==400
+    assert request()[1]==before
+    code,state=request('/api/checkout',{'customer':'Demo user'})
+    assert code==200 and state['cart']=={}
+    assert state['orders'][0]['total_cents']==2*PRODUCTS[key]['price_cents']
+    assert state['orders'][0]['payment']=='No payment taken'
+    assert next(p for p in state['products'] if p['id']==key)['stock']==PRODUCTS[key]['stock']-2
+
+def test_order_ids_increase_and_order_history_persists():
+    key=stocked()
+    for _ in range(2):
+        request('/api/cart',{'id':key,'quantity':1})
+        assert request('/api/checkout',{'customer':'Demo'})[0]==200
+    assert [o['id'] for o in request()[1]['orders']]==[1,2]
+
+def test_static_paths_and_unknown_routes_are_bounded():
+    assert request('/static/../STORE_SPEC.json')[0]==404
+    assert request('/static/missing.js')[0]==404
+    assert request('/api/unknown',{})[0]==404
+
+def test_frontend_assets_expose_real_interactive_entry_points_and_trace():
+    js=request('/static/app.js')[1].decode()
+    for endpoint in ['api/state','api/cart','api/favourite','api/checkout']:
+        assert endpoint in js
+    assert SPEC['version']=='storefront-v1'
+    assert SPEC['requirement_ids'] and not SPEC['unsupported_requirements']

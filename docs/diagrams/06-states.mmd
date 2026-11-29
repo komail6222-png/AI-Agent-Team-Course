@@ -1,0 +1,22 @@
+stateDiagram-v2
+  [*] --> planning
+  planning --> awaiting_approval: valid plan
+  planning --> needs_review: invalid output
+  awaiting_approval --> planning: revise / edit contract
+  awaiting_approval --> queued: both approvals (same version + digest)
+  queued --> generating
+  queued --> testing: retest verified checkpoint
+  generating --> testing: saved
+  generating --> needs_review: rejected / invalid
+  testing --> generating: API-v2 backend passed
+  testing --> documenting: executed & passed
+  testing --> repairing: failed, repairs < 2
+  repairing --> testing
+  testing --> needs_review: failed after 2 repairs or reviewed-runtime failure
+  testing --> blocked: sandbox unavailable
+  blocked --> queued: explicit retry (no repair consumed)
+  needs_review --> queued: one frontend-only retry (passed backend reused)
+  documenting --> completed
+  completed --> planning: new version
+  needs_review --> planning: new version
+  completed --> [*]

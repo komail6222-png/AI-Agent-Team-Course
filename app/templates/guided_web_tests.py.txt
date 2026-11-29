@@ -1,0 +1,133 @@
+"""Independent scaffold acceptance invariants, using the real WSGI application."""
+import csv
+import io
+import json
+from urllib.parse import urlencode
+
+import pytest
+from app import application, FIELDS, SPEC
+
+
+@pytest.fixture(autouse=True)
+def isolated_storage(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+
+def request(path='/', method='GET', data=None, query=''):
+    body = urlencode(data or {}).encode('utf-8')
+    capture = {}
+    def start_response(status, headers):
+        capture['status'], capture['headers'] = int(status.split()[0]), dict(headers)
+    result = b''.join(application({'REQUEST_METHOD': method, 'PATH_INFO': path, 'QUERY_STRING': query,
+        'CONTENT_LENGTH': str(len(body)), 'CONTENT_TYPE': 'application/x-www-form-urlencoded',
+        'wsgi.input': io.BytesIO(body)}, start_response))
+    return capture['status'], capture['headers'], result.decode('utf-8')
+
+
+def fields(title='First record'):
+    return {field['name']: title if field['name'] == SPEC['primary_field'] else
+            (field['choices'][0] if field['type'] == 'choice' else 'CSC 305') for field in FIELDS}
+
+
+def state():
+    with open('data.json', encoding='utf-8') as file:
+        return json.load(file)
+
+
+def test_create_persists_all_fields_and_ids():
+    data = fields()
+    status, headers, _ = request('/create', 'POST', data)
+    assert status == 303 and headers['Location'] == '/'
+    saved = state()['items'][0]
+    assert saved['id'] == 1 and saved['completed'] is False
+    assert all(saved[name] == value for name, value in data.items())
+    assert 'First record' in request()[2]
+
+
+def test_edit_toggle_and_delete_use_real_application():
+    request('/create', 'POST', fields())
+    assert request('/edit', query='id=1')[0] == 200
+    assert request('/edit', 'POST', dict(fields('Updated record'), id=1))[0] == 303
+    assert state()['items'][0][SPEC['primary_field']] == 'Updated record'
+    assert request('/toggle', 'POST', {'id': 1})[0] == 303
+    assert state()['items'][0]['completed'] is True
+    request('/toggle', 'POST', {'id': 1})
+    assert state()['items'][0]['completed'] is False
+    assert request('/delete', 'POST', {'id': 1})[0] == 303
+    assert state()['items'] == []
+
+
+def test_deleted_highest_and_last_ids_are_never_reused():
+    request('/create', 'POST', fields())
+    request('/create', 'POST', fields('Second record'))
+    request('/delete', 'POST', {'id': 2})
+    request('/create', 'POST', fields('Third record'))
+    assert [item['id'] for item in state()['items']] == [1, 3]
+    request('/delete', 'POST', {'id': 1})
+    request('/delete', 'POST', {'id': 3})
+    request('/create', 'POST', fields('Fourth record'))
+    assert state()['items'][0]['id'] == 4
+
+
+def test_search_status_filters_and_global_counters():
+    request('/create', 'POST', fields('Alpha record'))
+    request('/create', 'POST', fields('Beta record'))
+    request('/toggle', 'POST', {'id': 2})
+    _, _, body = request(query='q=alpha')
+    assert 'Alpha record' in body and 'Beta record' not in body
+    _, _, body = request(query='status=completed')
+    assert 'Beta record' in body and 'Alpha record' not in body
+    assert 'id="total-count">2<' in body and 'id="active-count">1<' in body
+    assert 'id="completed-count">1<' in body
+    body = request(query='status=active')[2]
+    assert 'Alpha record' in body and 'Beta record' not in body
+    for field in FIELDS:
+        value = fields('Alpha record')[field['name']]
+        assert 'Alpha record' in request(query=urlencode({'q': value}))[2]
+
+
+def test_invalid_required_fields_and_ids_never_modify_other_records():
+    request('/create', 'POST', fields())
+    original = state()
+    for field in FIELDS:
+        if field['required']:
+            invalid = fields()
+            invalid[field['name']] = ' '
+            assert request('/create', 'POST', invalid)[0] == 400
+            assert request('/edit', 'POST', dict(invalid, id=1))[0] == 400
+            assert state() == original
+    for action in ['edit', 'toggle', 'delete']:
+        assert request('/' + action, 'POST', dict(fields(), id=9999))[0] == 404
+        assert state() == original
+    assert request('/edit', query='id=9999')[0] == 404
+
+
+def test_choice_validation_does_not_create_or_modify_records():
+    request('/create', 'POST', fields())
+    original = state()
+    for field in FIELDS:
+        if field['type'] == 'choice':
+            invalid = fields()
+            invalid[field['name']] = '__unsupported_choice__'
+            assert request('/create', 'POST', invalid)[0] == 400
+            assert request('/edit', 'POST', dict(invalid, id=1))[0] == 400
+            assert state() == original
+
+
+def test_csv_round_trip_and_escaped_html():
+    title = 'A, "quoted" <script> record'
+    data = fields(title)
+    request('/create', 'POST', data)
+    body = request()[2]
+    assert '<script>' not in body and '&lt;script&gt;' in body
+    status, headers, body = request('/export')
+    assert status == 200 and headers['Content-Type'].startswith('text/csv')
+    rows = list(csv.DictReader(io.StringIO(body)))
+    assert rows[0][SPEC['primary_field']] == title and rows[0]['id'] == '1'
+    assert all(rows[0][name] == value for name, value in data.items())
+
+
+def test_requirement_manifest_is_explicit_and_complete():
+    assert SPEC['version'] == 'web-blueprint-v1'
+    assert SPEC['requirement_ids'] and len(set(SPEC['requirement_ids'])) == len(SPEC['requirement_ids'])
+    assert SPEC['unsupported_requirements'] == []

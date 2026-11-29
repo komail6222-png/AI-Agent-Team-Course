@@ -1,0 +1,21 @@
+flowchart LR
+  subgraph HOST["Operator computer (macOS / Windows+WSL / Linux)"]
+    BR["Web browser"]
+    subgraph PY["Python 3.13 process (uvicorn, 1 worker)"]
+      C8000["Controller<br/>127.0.0.1:8000"]
+      C8002["Preview gateway<br/>127.0.0.1:8002"]
+    end
+    OL["Ollama server<br/>127.0.0.1:11434"]
+    DISK[(".local/artifacts<br/>checkpoints")]
+    subgraph DK["Docker Engine"]
+      MY[("mysql:8.4 container<br/>127.0.0.1:3306")]
+      SB["Sandbox containers<br/>ai-agent-team-sandbox:1<br/>uid 65534 · no network<br/>read-only · 256 MB · 1 CPU"]
+    end
+  end
+  BR -- HTTP --> C8000
+  BR -- "HTTP (separate origin)" --> C8002
+  C8000 --> OL
+  C8000 --> MY
+  C8000 --> DISK
+  C8000 -- "docker run (fixed command)" --> SB
+  C8002 -- "API bridge" --> SB

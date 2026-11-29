@@ -1,0 +1,13 @@
+flowchart TB
+  IDEA["Idea + profile<br/>(Planning mode fixed at creation)"] --> M{"Custom Planning mode"}
+  M -- combined --> P1["One call: requirements,<br/>design and API contract"]
+  M -- staged --> S1["Stage 1: requirements"] --> S2["Stage 2: API design<br/>(known-ID schema)"]
+  M -- constrained --> C1["Stage 1: requirements +<br/>architecture prose"] --> C2["Stage 2: routes +<br/>backend/browser split"] --> C3["Stage 3: route-bound<br/>acceptance cases"]
+  P1 & S2 & C3 --> V["Schema and contract validation<br/>(fixed feedback, one correction)"]
+  V --> PR["New plan version + SHA-256 digest"]
+  PR --> H{"Human review"}
+  H -- "edit contract or requirements<br/>(no inference, new version)" --> PR
+  H -- "approve requirements and design" --> OK["Coding allowed for this version only"]
+  NOTE["Each validated stage is stored as a<br/>planning checkpoint event: evidence only,<br/>never an approved plan"]
+  S1 -.-> NOTE
+  C2 -.-> NOTE

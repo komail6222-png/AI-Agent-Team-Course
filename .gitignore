@@ -1,0 +1,64 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.env
+.secrets/
+secrets/
+credentials/
+credentials*.json
+*service-account*.json
+*.pem
+*.key
+*.p12
+*.pfx
+.netrc
+.pypirc
+.npmrc
+
+# Python environments and build/test caches
+.venv/
+.venv-*/
+.local/
+test-results/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+*.egg-info/
+build/
+dist/
+
+# Runtime state, generated projects and local database data
+logs/
+*.log
+artifacts/
+generated_projects/
+*.zip
+checkpoints/
+backups/
+mysql-data/
+*.sql
+*.dump
+*.sqlite
+*.sqlite3
+!migrations/*.sql
+
+# Editor, operating system and Word temporary files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+~$*.docx
+*.tmp
+
+# Optional future frontend dependencies
+node_modules/

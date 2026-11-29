@@ -1,0 +1,15 @@
+flowchart LR
+  OP(["Operator<br/>(student / reviewer)"])
+  SYS["<b>AI Agent Team</b><br/>Planning · Development · Quality<br/>local web workspace"]
+  LLM["Local LLM<br/>Ollama on loopback"]
+  CLOUD["OpenAI API<br/>(paused; optional)"]
+  DOCK["Docker Engine<br/>restricted sandbox"]
+  DB[("MySQL<br/>shared state")]
+  FS[("Artifact store<br/>immutable checkpoints")]
+  OP -- "idea, approvals, reviews" --> SYS
+  SYS -- "plan, source, test evidence,<br/>guides, ZIP, preview" --> OP
+  SYS -- "schema-bound prompts" --> LLM
+  SYS -. "budget-capped prompts" .-> CLOUD
+  SYS -- "run tests / preview" --> DOCK
+  SYS -- "transactions" --> DB
+  SYS -- "hashed files" --> FS

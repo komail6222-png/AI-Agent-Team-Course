@@ -1,0 +1,31 @@
+sequenceDiagram
+  autonumber
+  actor U as Operator
+  participant C as Controller
+  participant S as ProjectService
+  participant P as Planning
+  participant D as Development
+  participant Q as Quality
+  participant X as Docker sandbox
+  U->>C: POST /api/projects (idea)
+  C->>S: create + schedule planning
+  S->>P: execute(context)
+  P-->>S: Plan (validated, versioned, digest)
+  U->>C: POST /approve (version, digest, both approvals)
+  C->>S: approve → two Approval records
+  U->>C: POST /build
+  S->>D: generate from approved plan
+  D-->>S: source → checkpoint n (hashed)
+  S->>Q: test(checkpoint n)
+  Q->>X: docker run (read-only, no network)
+  X-->>Q: JUnit result + bounded log
+  alt failed and repairs < 2
+    Q-->>S: findings
+    S->>D: repair with findings + previous files
+  else passed
+    S->>Q: document(plan, tested source)
+    Q-->>S: guides → checkpoint 100+n
+    S-->>U: completed · ZIP · preview
+  else exhausted / blocked
+    S-->>U: needs_review / blocked
+  end

@@ -1,0 +1,170 @@
+"""Interactive demo online store: standard-library WSGI backend; no real payments."""
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import parse_qs
+
+ROOT = Path(__file__).resolve().parent
+SPEC = json.loads((ROOT / 'STORE_SPEC.json').read_text(encoding='utf-8'))
+PRODUCTS = {str(i): dict(product, id=str(i), image=f'static/products/{i}.svg') for i, product in enumerate(SPEC['products'], 1)}
+DATA = Path('state.json')
+MAX_LINE = 10
+MESSAGES = {
+    'en': {'missing': 'Product not found; no data changed', 'quantity': 'Quantity must be a whole number from 0 to 10',
+           'variant': 'Choose an available option first', 'stock': 'Not enough stock for this quantity',
+           'customer': 'Enter a fictional customer name of 1-80 characters', 'empty': 'Your cart is empty',
+           'changed': 'Stock changed; update your cart before checkout', 'limit': 'Demo order limit reached; open a fresh preview',
+           'route': 'Route not found', 'large': 'Form is too large', 'invalid': 'Invalid input. No data changed.'},
+    'ar': {'missing': 'المنتج غير موجود ولم يتغير شيء', 'quantity': 'الكمية يجب أن تكون رقمًا صحيحًا من 0 إلى 10',
+           'variant': 'اختر خيارًا متاحًا أولًا', 'stock': 'الكمية المطلوبة أكبر من المخزون',
+           'customer': 'اكتب اسمًا وهميًا من 1 إلى 80 حرفًا', 'empty': 'السلة فارغة',
+           'changed': 'تغيّر المخزون؛ حدّث السلة قبل إتمام الطلب', 'limit': 'وصلت لحد الطلبات التجريبية؛ افتح معاينة جديدة',
+           'route': 'المسار غير موجود', 'large': 'البيانات كبيرة جدًا', 'invalid': 'بيانات غير صحيحة ولم يتغير شيء.'},
+}
+TEXT = MESSAGES.get(SPEC.get('language'), MESSAGES['en'])
+
+
+class StoreError(ValueError):
+    def __init__(self, key, status='400 Bad Request'):
+        super().__init__(TEXT[key])
+        self.status = status
+
+
+def load():
+    if DATA.exists():
+        return json.loads(DATA.read_text(encoding='utf-8'))
+    return {'stock': {key: p['stock'] for key, p in PRODUCTS.items()}, 'cart': {}, 'favourites': [], 'orders': [], 'next_order_id': 1}
+
+
+def save(state):
+    target = DATA.with_suffix('.tmp')
+    target.write_text(json.dumps(state, ensure_ascii=False), encoding='utf-8')
+    target.replace(DATA)
+
+
+def line_key(product_id, variant):
+    return product_id + '|' + variant
+
+
+def split_key(key):
+    product_id, _, variant = key.partition('|')
+    return product_id, variant
+
+
+def reserved(state, product_id, skip=None):
+    return sum(qty for key, qty in state['cart'].items() if split_key(key)[0] == product_id and key != skip)
+
+
+def lines(state):
+    result = []
+    for key, qty in state['cart'].items():
+        product_id, variant = split_key(key)
+        product = PRODUCTS[product_id]
+        result.append({'key': key, 'id': product_id, 'variant': variant, 'quantity': qty, 'title': product['title'],
+                       'unit_price_cents': product['price_cents'], 'line_total_cents': product['price_cents'] * qty})
+    return result
+
+
+def total(state):
+    return sum(line['line_total_cents'] for line in lines(state))
+
+
+def public(state):
+    return {'title': SPEC['title'], 'tagline': SPEC['tagline'], 'hero_title': SPEC['hero_title'],
+            'language': SPEC['language'], 'variant_label': SPEC['variant_label'], 'categories': SPEC['categories'],
+            'products': [dict(p, stock=state['stock'][key]) for key, p in PRODUCTS.items()],
+            'cart': lines(state), 'favourites': state['favourites'], 'orders': state['orders'],
+            'total_cents': total(state), 'currency': SPEC['currency'], 'demo': True, 'requirement_ids': SPEC['requirement_ids']}
+
+
+def set_cart(state, form):
+    product_id = form.get('id', [''])[0]
+    if product_id not in PRODUCTS:
+        raise StoreError('missing', '404 Not Found')
+    product = PRODUCTS[product_id]
+    variant = form.get('variant', [''])[0].strip()
+    if (product['variants'] and variant not in product['variants']) or (not product['variants'] and variant):
+        raise StoreError('variant')
+    raw = form.get('quantity', [''])[0]
+    if not raw.isascii() or not raw.isdigit() or len(raw) > 2 or int(raw) > MAX_LINE:
+        raise StoreError('quantity')
+    qty, key = int(raw), line_key(product_id, variant)
+    if qty + reserved(state, product_id, skip=key) > state['stock'][product_id]:
+        raise StoreError('stock')
+    if qty:
+        state['cart'][key] = qty
+    else:
+        state['cart'].pop(key, None)
+
+
+def checkout(state, form):
+    name = form.get('customer', [''])[0].strip()
+    if not name or len(name) > 80:
+        raise StoreError('customer')
+    if not state['cart']:
+        raise StoreError('empty')
+    if len(state['orders']) >= 20:
+        raise StoreError('limit')
+    if any(reserved(state, product_id) > state['stock'][product_id] for product_id in {split_key(k)[0] for k in state['cart']}):
+        raise StoreError('changed')
+    order = {'id': state['next_order_id'], 'customer': name, 'lines': lines(state), 'total_cents': total(state),
+             'created_at': datetime.now(timezone.utc).isoformat(), 'status': 'Demo confirmed', 'payment': 'No payment taken'}
+    for line in order['lines']:
+        state['stock'][line['id']] -= line['quantity']
+    state['orders'].append(order)
+    state['next_order_id'] += 1
+    state['cart'] = {}
+
+
+def application(environ, start_response):
+    method = environ.get('REQUEST_METHOD', 'GET')
+    path = environ.get('PATH_INFO', '/')
+
+    def respond(status, value, mime='application/json'):
+        body = json.dumps(value, ensure_ascii=False).encode() if mime == 'application/json' else value
+        start_response(status, [('Content-Type', mime + '; charset=utf-8'), ('Cache-Control', 'no-store')])
+        return [body]
+
+    if method == 'GET' and (path == '/' or path.startswith('/static/')):
+        relative = 'static/index.html' if path == '/' else path.lstrip('/')
+        target = ROOT / relative
+        if '..' in relative.split('/') or target.is_symlink() or ROOT not in target.resolve().parents:
+            return respond('404 Not Found', {'error': 'Asset not found'})
+        if target.suffix not in {'.html', '.js', '.css', '.svg'} or not target.is_file():
+            return respond('404 Not Found', {'error': 'Asset not found'})
+        mime = {'.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml'}[target.suffix]
+        return respond('200 OK', target.read_bytes(), mime)
+    state = load()
+    if method == 'GET' and path == '/api/state':
+        return respond('200 OK', public(state))
+    if method != 'POST' or path not in {'/api/cart', '/api/favourite', '/api/checkout'}:
+        return respond('404 Not Found', {'error': TEXT['route']})
+    try:
+        length = int(environ.get('CONTENT_LENGTH', '0') or 0)
+        if not 0 <= length <= 16000:
+            return respond('413 Payload Too Large', {'error': TEXT['large']})
+        form = parse_qs(environ['wsgi.input'].read(length).decode('utf-8'), keep_blank_values=True)
+        if path == '/api/cart':
+            set_cart(state, form)
+        elif path == '/api/favourite':
+            product_id = form.get('id', [''])[0]
+            if product_id not in PRODUCTS:
+                raise StoreError('missing', '404 Not Found')
+            if product_id in state['favourites']:
+                state['favourites'].remove(product_id)
+            else:
+                state['favourites'].append(product_id)
+        else:
+            checkout(state, form)
+        save(state)
+        return respond('200 OK', public(state))
+    except StoreError as error:
+        return respond(error.status, {'error': str(error)})
+    except (ValueError, UnicodeDecodeError):
+        return respond('400 Bad Request', {'error': TEXT['invalid']})
+
+
+if __name__ == '__main__':
+    from wsgiref.simple_server import make_server
+    with make_server('127.0.0.1', 8080, application) as server:
+        server.serve_forever()

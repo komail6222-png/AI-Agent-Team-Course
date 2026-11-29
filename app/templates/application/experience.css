@@ -1,0 +1,20 @@
+/* Reviewed composition, selected by an approved experience-v1 contract. */
+.experience-hero{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(220px,1fr);gap:32px;align-items:center}
+.experience-intro h1{max-width:20ch}.experience-intro>p{margin:0 0 24px}.experience-intro .eyebrow{display:block;color:var(--accent)}
+.experience-focus{background:#ffffffed;border:1px solid #dce2eb;border-radius:16px;padding:28px;color:#202437}
+.experience-focus .eyebrow{display:block;color:var(--accent);margin:0 0 12px}.experience-focus p{color:#566174}
+.experience-focus a{color:var(--accent);font-weight:700}.experience-sections{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:26px;margin:36px 0}
+.experience-sections article{border-top:2px solid var(--accent);padding-top:20px}.experience-sections h2{font-size:19px}.experience-sections p{font-size:15px}
+.experience-pages{margin:32px 0}.experience-page-link{display:inline-flex!important}.experience-empty{font-size:13px;margin-top:24px}
+.dependency-help{border:1px solid #cbdedb;background:#f0f7f5;border-radius:14px;padding:20px;margin-top:20px}.dependency-help .button{margin:6px 10px 0 0}
+.empty h2{font-size:22px}.empty p{max-width:55ch;margin:12px auto 20px}
+body[data-experience=portal] .shell,body[data-experience=catalogue] .shell{grid-template-columns:1fr}
+body[data-experience=portal] aside,body[data-experience=catalogue] aside{background:#fff;color:#202437;flex-direction:row;align-items:center;justify-content:space-between;padding:22px 44px;border-bottom:1px solid #dfe2ec}
+body[data-experience=portal] aside .eyebrow,body[data-experience=catalogue] aside .eyebrow,body[data-experience=portal] .side-note,body[data-experience=catalogue] .side-note{display:none}
+body[data-experience=portal] nav,body[data-experience=catalogue] nav{display:flex;flex-wrap:wrap}
+body[data-experience=portal] nav a[aria-current=page],body[data-experience=catalogue] nav a[aria-current=page]{background:var(--soft);color:var(--accent)}
+body[data-experience=portal] header,body[data-experience=catalogue] header{height:58px}
+body[data-experience=catalogue] .experience-hero{border-radius:0;border:0;border-bottom:2px solid var(--accent);background:transparent;padding:36px 0}
+body[data-experience=catalogue] .experience-pages>.panel{border-radius:4px}
+@media(max-width:820px){.experience-hero{grid-template-columns:1fr;gap:22px}.experience-focus{padding:22px}.experience-sections{margin:26px 0;gap:20px}body[data-experience=portal] aside,body[data-experience=catalogue] aside{padding:20px;align-items:flex-start;flex-direction:column}.experience-hero h1{font-size:clamp(30px,8vw,44px)}.experience-hero .primary-action{max-width:100%;text-align:center}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

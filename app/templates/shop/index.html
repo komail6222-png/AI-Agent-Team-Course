@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Interactive local demo online store"><title>Online store</title><link rel="stylesheet" href="static/style.css"><script src="static/app.js" defer></script></head>
+<body>
+<a class="skip" href="#catalogue" data-i18n="skip">Skip to products</a>
+<header class="header">
+  <a href="#" class="brand" id="home-link"><span class="brand-mark" aria-hidden="true"></span><span id="brand">Store</span></a>
+  <nav aria-label="Store navigation"><button data-view="catalogue" class="nav active" data-i18n="shop">Shop</button><button data-view="favourites" class="nav"><span data-i18n="favourites">Favourites</span> <span id="fav-count" class="count">0</span></button><button data-view="orders" class="nav" data-i18n="orders">Orders</button></nav>
+  <button id="cart-open" class="cart-button" aria-haspopup="dialog"><span data-i18n="cart">Cart</span> <span id="cart-count" class="count">0</span></button>
+</header>
+<div class="demo-banner" data-i18n="banner">Demo store · local backend · no real payments</div>
+<main>
+  <section id="hero" class="hero">
+    <div class="hero-copy"><span class="eyebrow" data-i18n="new">New collection</span><h1 id="hero-title">Discover the collection</h1><p id="tagline"></p><a href="#catalogue" class="primary" data-i18n="browse">Browse products</a></div>
+    <div class="hero-gallery" id="hero-gallery" aria-hidden="true"></div>
+  </section>
+  <section id="catalogue" class="catalogue">
+    <div class="section-heading"><h2 id="section-title" data-i18n="all">All products</h2><span id="result-count" class="muted"></span></div>
+    <div class="chips" id="category-chips" role="group" aria-label="Categories"></div>
+    <div class="filters">
+      <label class="search-field"><span class="sr-only" data-i18n="search">Search</span><input id="search" type="search" maxlength="100" autocomplete="off"></label>
+      <label><span class="sr-only" data-i18n="category">Category</span><select id="category"></select></label>
+      <label><span class="sr-only" id="variant-filter-label">Size</span><select id="variant"></select></label>
+      <label><span class="sr-only" data-i18n="sort">Sort</span><select id="sort"></select></label>
+      <button id="reset" class="ghost" type="button" data-i18n="reset">Reset</button>
+    </div>
+    <div id="loading" class="loading" role="status" data-i18n="loading">Loading the store…</div>
+    <div id="error" class="error" role="alert" hidden></div>
+    <button id="retry" class="secondary" type="button" hidden data-i18n="retry">Retry</button>
+    <div id="products" class="products" aria-live="polite"></div>
+    <div id="empty" class="empty" hidden><h3 data-i18n="emptyTitle">No products found</h3><p data-i18n="emptyBody">Try another search or reset the filters.</p></div>
+  </section>
+  <section id="order-section" class="orders-section" hidden>
+    <div class="section-heading"><h2 data-i18n="orderHistory">Order history</h2><span class="pill" data-i18n="noPayment">No payment taken</span></div>
+    <div id="orders" class="orders"></div>
+  </section>
+</main>
+<footer><strong id="footer-brand">Store</strong><small data-i18n="footer">Demo prototype with original illustrations. No real payment, accounts or delivery.</small></footer>
+<dialog id="details" class="detail-dialog" aria-labelledby="detail-title">
+  <button id="details-close" class="close" type="button" aria-label="Close">×</button>
+  <div class="detail-layout">
+    <img id="detail-image" alt="">
+    <div class="detail-body">
+      <span id="detail-category" class="eyebrow"></span><h2 id="detail-title"></h2><strong id="detail-price" class="price"></strong>
+      <p id="detail-description"></p>
+      <fieldset id="detail-variants" class="variants"><legend id="detail-variant-label">Size</legend><div id="variant-options"></div></fieldset>
+      <p id="detail-stock" class="muted"></p>
+      <div class="detail-actions"><button id="detail-add" class="primary" type="button" data-i18n="add">Add to cart</button><button id="detail-fav" class="secondary" type="button"></button></div>
+      <p id="detail-hint" class="hint" role="status"></p>
+    </div>
+  </div>
+</dialog>
+<dialog id="cart-dialog" class="cart-dialog" aria-labelledby="cart-title">
+  <div class="cart-heading"><h2 id="cart-title" data-i18n="cart">Cart</h2><button id="cart-close" class="close" type="button" aria-label="Close">×</button></div>
+  <div id="cart-items" class="cart-items"></div>
+  <div class="cart-total"><span data-i18n="total">Total</span><strong id="cart-total">0</strong></div>
+  <form id="checkout"><label for="customer" data-i18n="customer">Fictional customer name</label><input id="customer" required maxlength="80" autocomplete="off"><p class="muted" data-i18n="checkoutNote">Demo order only. Do not enter payment details.</p><button id="checkout-button" class="primary" type="submit" data-i18n="confirm">Confirm demo order</button></form>
+</dialog>
+<div id="toast" class="toast" role="status" hidden></div>
+</body></html>
