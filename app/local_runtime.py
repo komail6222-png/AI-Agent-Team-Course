@@ -68,7 +68,7 @@ class LocalRuntime:
 def release_readiness():
     return {"target": "public_web_later", "public_ready": False, "local_web_ready": True,
             "blockers": [
-                "Add authenticated access, per-user ownership and server-side authorization before public exposure.",
+                "Connect verified sign-in and test project ownership with separate student accounts in the hosted environment.",
                 "Place controller and preview behind separate HTTPS origins with reviewed origin/CSP configuration.",
                 "Use a dedicated sandbox execution boundary; do not expose a host Docker socket to a public controller.",
                 "Verify hosted backups, quotas, abuse controls and the actual deployment environment before release.",

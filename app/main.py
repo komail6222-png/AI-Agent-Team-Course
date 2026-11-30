@@ -1,7 +1,9 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
+from re import fullmatch
 from threading import Lock
 from typing import Literal
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -12,6 +14,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.concurrency import run_in_threadpool
 
 from app.artifacts import ArtifactIntegrityError
+from app.codespace import forwarded_origin
 from app.config import Settings
 from app.db import Base, database
 from app.runtime import RuntimeKeeper, wait_database
@@ -34,8 +37,11 @@ from app.browser_plan import create_list_check
 from app.browser_acceptance import run as run_browser_acceptance, scenario as browser_scenario
 
 
-def create_app(settings=None, service=None):
+def create_app(settings=None, service=None, *, authenticated_owner=None):
+    """An injected authenticator must return a verified owner key or None."""
     settings = settings or Settings()
+    workspace_origin = forwarded_origin(8000)
+    preview_origin = forwarded_origin(8002) or ORIGIN
     local_runtime = LocalRuntime(settings)
     previews = PreviewManager(settings)
     gateway = PreviewGateway(previews)
@@ -57,7 +63,7 @@ def create_app(settings=None, service=None):
             if engine is not None:
                 try:
                     wait_database(engine)
-                    if not inspect(engine).has_table("projects"):
+                    if not {"projects", "project_owners"} <= set(inspect(engine).get_table_names()):
                         raise RuntimeError(
                             "Database is not migrated. Run uv run python -m alembic upgrade head."
                         )
@@ -78,7 +84,10 @@ def create_app(settings=None, service=None):
 
     application = FastAPI(title="AI Agent Team", version="0.1.0", lifespan=lifespan)
     application.state.service = service
-    application.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
+    workspace_hosts = ["localhost", "127.0.0.1", "testserver"]
+    if workspace_origin:
+        workspace_hosts.append(urlsplit(workspace_origin).hostname)
+    application.add_middleware(TrustedHostMiddleware, allowed_hosts=workspace_hosts)
 
     @application.middleware("http")
     async def headers(request: Request, call_next):
@@ -86,14 +95,21 @@ def create_app(settings=None, service=None):
         if (
             request.method in {"POST", "PUT", "PATCH", "DELETE"}
             and origin
-            and origin != str(request.base_url).rstrip("/")
+            and origin != (workspace_origin or str(request.base_url).rstrip("/"))
         ):
             return JSONResponse({"detail": "Cross-origin changes are not permitted"}, status_code=403)
-        response = await call_next(request)
+        if authenticated_owner is None:
+            response = await call_next(request)
+        else:
+            owner_key = await authenticated_owner(request)
+            if not isinstance(owner_key, str) or not fullmatch(r"[0-9a-f]{64}", owner_key):
+                return JSONResponse({"detail": "Authentication required"}, status_code=401)
+            with service.as_owner(owner_key):
+                response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers.setdefault("Content-Security-Policy", (
             "default-src 'self'; script-src 'self'; style-src 'self'; "
-            "img-src 'self' data:; frame-src 'self' http://127.0.0.1:8002; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+            f"img-src 'self' data:; frame-src 'self' {preview_origin}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
         ))
         response.headers["Cache-Control"] = "no-store"
         return response
@@ -287,6 +303,8 @@ def create_app(settings=None, service=None):
     @application.post("/api/projects/{project_id}/preview")
     def start_preview(project_id: str, request: PreviewRequest):
         snapshot = service.snapshot(project_id, request.run_id)
+        if authenticated_owner is not None:
+            raise Conflict("Preview requires an isolated hosted preview service")
         if snapshot["kind"] != "web" or snapshot["state"] not in {"completed", "superseded"}:
             raise Conflict("Web preview requires a completed, tested web project")
         if not any(q["attempt"] == snapshot["repairs"] and q["status"] == "passed" and q["executed"]
@@ -325,7 +343,7 @@ def create_app(settings=None, service=None):
             if expected is not None and (set(contents) != {f.path for f in expected.files} or any(contents.get(f.path)!=f.content for f in expected.files)):
                 raise Conflict('Interactive preview only permits exact tested reviewed application assets')
             key = previews.create(directory, interactive=True, manifest=manifest)
-            return {'session_id':key,'url':f'{ORIGIN}/sessions/{key}/view/','expires_in_seconds':3600,'interactive':True,'request_limit':240}
+            return {'session_id':key,'url':f'{preview_origin}/sessions/{key}/view/','expires_in_seconds':3600,'interactive':True,'request_limit':240}
         key = previews.create(directory, manifest=manifest)
         return {"session_id": key, "url": f"/api/previews/{key}/view/", "expires_in_seconds": 600,'interactive':False,'request_limit':40}
 
@@ -369,11 +387,15 @@ def create_app(settings=None, service=None):
 
     @application.post("/api/previews/{session_id}/close")
     def close_preview(session_id: str):
+        if authenticated_owner is not None:
+            raise NotFound("Preview session was not found")
         previews.close(session_id)
         return {"closed": True}
 
     @application.api_route("/api/previews/{session_id}/view/{path:path}", methods=["GET", "POST"])
     async def preview_view(session_id: str, path: str, request: Request):
+        if authenticated_owner is not None:
+            raise NotFound("Preview session was not found")
         raw = bytearray()
         if request.method == "POST":
             if not request.headers.get("content-type", "").startswith("application/x-www-form-urlencoded"):

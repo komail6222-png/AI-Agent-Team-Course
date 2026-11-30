@@ -1,5 +1,8 @@
 import json
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
+from contextvars import ContextVar
+from hashlib import sha256
 from threading import RLock
 from time import perf_counter, sleep
 
@@ -9,7 +12,7 @@ from pydantic import ValidationError
 
 from app.agents import DevelopmentAgent, PlanningAgent, QualityAgent
 from app.artifacts import ArtifactIntegrityError, ArtifactStore, ArtifactValidationError, validate_code
-from app.db import Approval, Artifact, Event, PlanRecord, Project, ProviderCall, QualityRecord, Run, now, uid
+from app.db import Approval, Artifact, Event, PlanRecord, Project, ProjectOwner, ProviderCall, QualityRecord, Run, now, uid
 from app.providers import LOCAL_REASONING_STAGES, MockProvider, OllamaProvider, OpenAIProvider, ProviderError, live_messages, provider_failure, source_validation_feedback
 from app.live_control import paused
 from app.schemas import CodeOutput, Plan, SourceFile, assert_transition
@@ -73,11 +76,24 @@ class ProjectService:
         self.lock = RLock()
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="agent-workflow")
         self.pending = set()
+        self._owner = ContextVar("workspace_owner", default=None)
         self.planning, self.development, self.quality = PlanningAgent(), DevelopmentAgent(), QualityAgent()
         self.graph = build_graph(self)
 
     def close(self):
         self.executor.shutdown(wait=True)
+
+    @contextmanager
+    def as_owner(self, owner_key):
+        token = self._owner.set(owner_key)
+        try:
+            yield
+        finally:
+            self._owner.reset(token)
+
+    def _owner_filter(self):
+        project_owner = select(ProjectOwner.owner_key).where(ProjectOwner.project_id == Project.id).scalar_subquery()
+        return project_owner == self._owner.get()
 
     def recover(self):
         # Single application process, one worker. Never replay unknown side effects after a crash.
@@ -91,7 +107,9 @@ class ProjectService:
                 db.add(Event(project_id=project.id, run_id=run.id, agent="Controller", message=run.error))
 
     def _project(self, db, project_id, include_deleted=False):
-        project = db.scalar(select(Project).where(Project.id == project_id).with_for_update())
+        project = db.scalar(select(Project).where(
+            Project.id == project_id, self._owner_filter()
+        ).with_for_update())
         if project is None or (project.state == "deleted" and not include_deleted):
             raise NotFound("Project was not found")
         return project
@@ -144,6 +162,10 @@ class ProjectService:
         return Plan.model_validate(plan.output)
 
     def create(self, request, *, dispatch=False):
+        owner_key = self._owner.get()
+        request_key = request.request_key
+        if owner_key is not None:
+            request_key = sha256(f"{owner_key}:{request_key}".encode()).hexdigest()
         routed = request.kind == 'web' and request.web_profile == 'application' and commerce_brief(request.idea)
         if routed:
             # A shop brief needs cart, sizes and checkout, which the general collection runtime cannot provide.
@@ -153,14 +175,15 @@ class ProjectService:
         with self.lock:
             try:
                 with self.sessions.begin() as db:
-                    existing = db.scalar(select(Project).where(Project.request_key == request.request_key))
+                    existing = db.scalar(select(Project).where(
+                        Project.request_key == request_key, self._owner_filter()))
                     if existing:
                         if existing.idea != request.idea or existing.kind != request.kind or existing.web_profile != request.web_profile or self._uses_custom_api(db,existing.id)!=request.custom_api_contract or self._custom_planning_mode(db,existing.id)!=request.custom_planning:
                             raise Conflict("Request key already belongs to different project input")
                         return existing.id, False
                     project = Project(
                         id=uid(),
-                        request_key=request.request_key,
+                        request_key=request_key,
                         idea=request.idea,
                         kind=request.kind,
                         web_profile=request.web_profile,
@@ -169,6 +192,8 @@ class ProjectService:
                     )
                     db.add(project)
                     db.flush()
+                    if owner_key is not None:
+                        db.add(ProjectOwner(project_id=project.id, owner_key=owner_key))
                     run = Run(
                         id=uid(),
                         project_id=project.id,
@@ -196,7 +221,8 @@ class ProjectService:
                     return project.id, True
             except IntegrityError:
                 with self.sessions() as db:
-                    existing = db.scalar(select(Project).where(Project.request_key == request.request_key))
+                    existing = db.scalar(select(Project).where(
+                        Project.request_key == request_key, self._owner_filter()))
                     if not existing or existing.idea != request.idea or existing.kind != request.kind or existing.web_profile != request.web_profile or self._uses_custom_api(db,existing.id)!=request.custom_api_contract or self._custom_planning_mode(db,existing.id)!=request.custom_planning:
                         raise Conflict("Duplicate project request conflicts with persisted input") from None
                     return existing.id, False
@@ -623,10 +649,12 @@ class ProjectService:
         if run_id in self.pending:
             raise Conflict("The previous workflow is finishing. Retry in a moment.")
         committed = Future()
+        owner_key = self._owner.get()
 
         def run_after_commit():
             if committed.result():
-                self._job(run_id, planning, documentation)
+                with self.as_owner(owner_key):
+                    self._job(run_id, planning, documentation)
 
         try:
             try:
@@ -1446,7 +1474,12 @@ class ProjectService:
             local = self.provider.name == "ollama"
             used = db.scalar(select(func.count()).select_from(ProviderCall).where(
                 ProviderCall.provider == "ollama" if local else ProviderCall.provider.notin_(["mock", "ollama"])))
-            matching = (ProviderCall.provider == self.provider.name, ProviderCall.model == self.provider.model)
+            project_ids = select(Project.id).where(self._owner_filter())
+            matching = (
+                ProviderCall.provider == self.provider.name,
+                ProviderCall.model == self.provider.model,
+                ProviderCall.project_id.in_(project_ids),
+            )
             succeeded = db.scalar(select(func.count()).select_from(ProviderCall).where(
                 *matching, ProviderCall.outcome == "validated",
             ))
@@ -1512,7 +1545,8 @@ class ProjectService:
 
     def list_projects(self, query="", kind=None, state=None, archived=False, offset=0, limit=100):
         with self.sessions() as db:
-            statement = select(Project).where(Project.archived == archived, Project.state != "deleted")
+            statement = select(Project).where(
+                self._owner_filter(), Project.archived == archived, Project.state != "deleted")
             if query:
                 statement = statement.where(or_(Project.idea.contains(query, autoescape=True),
                                                 Project.display_name.contains(query, autoescape=True)))
@@ -1823,7 +1857,9 @@ class ProjectService:
 
     def artifact(self, artifact_id):
         with self.sessions() as db:
-            record = db.get(Artifact, artifact_id)
+            record = db.scalar(select(Artifact).join(Run, Artifact.run_id == Run.id)
+                .join(Project, Run.project_id == Project.id).where(
+                    Artifact.id == artifact_id, self._owner_filter(), Project.state != "deleted"))
             if not record:
                 raise NotFound("Artifact not found")
             try:

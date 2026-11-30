@@ -3,6 +3,7 @@
 import socket
 from threading import Thread
 from time import monotonic, sleep
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.responses import Response, JSONResponse
@@ -10,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 import uvicorn
 
+from app.codespace import forwarded_origin
 from app.preview import PreviewError
 
 ORIGIN = "http://127.0.0.1:8002"
@@ -23,17 +25,22 @@ CSP = (
 
 def gateway_app(manager):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
+    hosts = ["127.0.0.1", "localhost", "testserver"]
+    preview_origin = forwarded_origin(8002)
+    allowed_origins = {ORIGIN, "http://localhost:8002"}
+    policy = CSP
+    if preview_origin:
+        hosts.append(urlsplit(preview_origin).hostname)
+        allowed_origins = {preview_origin}
+        policy = CSP.replace("http://127.0.0.1:8000 http://localhost:8000", forwarded_origin(8000))
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
 
     @app.middleware("http")
     async def headers(request, call_next):
-        if request.method == "POST" and request.headers.get("origin") not in {
-            ORIGIN,
-            "http://localhost:8002",
-        }:
+        if request.method == "POST" and request.headers.get("origin") not in allowed_origins:
             return JSONResponse({"detail": "Cross-origin preview mutation refused"}, status_code=403)
         response = await call_next(request)
-        response.headers["Content-Security-Policy"] = CSP
+        response.headers["Content-Security-Policy"] = policy
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "no-referrer"

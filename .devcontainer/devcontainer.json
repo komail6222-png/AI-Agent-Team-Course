@@ -1,0 +1,17 @@
+{
+  "name": "AI Agent Team",
+  "build": { "dockerfile": "Dockerfile" },
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:4.1.3": {}
+  },
+  "remoteUser": "vscode",
+  "hostRequirements": { "cpus": 4, "memory": "16gb" },
+  "forwardPorts": [8000, 8002],
+  "portsAttributes": {
+    "8000": { "label": "AI Agent Team workspace", "onAutoForward": "openBrowser" },
+    "8002": { "label": "Isolated website preview", "onAutoForward": "silent" }
+  },
+  "otherPortsAttributes": { "onAutoForward": "ignore" },
+  "postCreateCommand": "uv sync --locked --python 3.13.15 --no-dev",
+  "postStartCommand": "bash .devcontainer/start.sh"
+}

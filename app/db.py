@@ -35,6 +35,12 @@ class Project(Base):
     created_at: Mapped[datetime] = mapped_column(TIMESTAMP, default=now)
 
 
+class ProjectOwner(Base):
+    __tablename__ = "project_owners"
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), primary_key=True)
+    owner_key: Mapped[str] = mapped_column(String(64), index=True)
+
+
 class PlanRecord(Base):
     __tablename__ = "plans"
     __table_args__ = (UniqueConstraint("project_id", "version"),)

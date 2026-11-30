@@ -24,6 +24,7 @@ def test_migration_creates_fresh_schema_and_downgrades_only_fixture(tmp_path):
     engine = create_engine(env["DATABASE_URL"])
     expected = {
         "projects",
+        "project_owners",
         "runs",
         "plans",
         "approvals",
@@ -65,4 +66,5 @@ def test_project_organization_upgrade_preserves_existing_rows(tmp_path):
             else:
                 row = db.execute(text("SELECT idea,display_name,archived,web_profile FROM projects WHERE id='preserved'")).one()
                 assert tuple(row) == ("Original idea", None, 0, 'collection')
+                assert db.execute(text("SELECT count(*) FROM project_owners")).scalar_one() == 0
         engine.dispose()

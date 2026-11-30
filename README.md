@@ -11,6 +11,11 @@ and downloadable files.
 This course snapshot contains source, migrations, tests, Docker setup and dependency pins. It is based
 on the team development branch at revision `f12d30a7df1076b7e483682e3b4391124f982d16`.
 
+## Run in the browser
+
+[Open or resume the workspace in GitHub Codespaces](https://codespaces.new/komail6222-png/AI-Agent-Team-Course?quickstart=1).
+GitHub sign-in creates a separate private workspace for each student. See the [account requirements and first-start steps](deploy/codespaces.md).
+
 ## Setup and Run
 
 For a first look on macOS, Linux or Windows with Python and uv installed, run from the project folder:
