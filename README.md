@@ -18,6 +18,7 @@ on the team development branch at revision `2394ea9f60e7a96626e649021bb46aefcecf
   The [presenter guide](presentation/README.md) lists the running order.
 - **Demonstration project:** ClubHub IAU, planned, built and tested by the three agents with a local model
   (12 of 12 Docker acceptance checks, no repairs).
+  Watch the 83-second captioned [demo video](demo/ClubHub_IAU_Demo.mp4).
 - **Hosted pilot:** sign-in and per-account projects are described in [deploy/accounts.md](deploy/accounts.md).
 
 ## Run in the browser
