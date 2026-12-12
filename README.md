@@ -9,7 +9,7 @@ after acceptance tests pass. The browser workspace displays the plan, agent acti
 and downloadable files.
 
 This course snapshot contains source, migrations, tests, Docker setup and dependency pins. It is based
-on the team development branch at revision `2324b0dd1bec18e739f0a1d401030048f6573e02`.
+on the team development branch at revision `2394ea9f60e7a96626e649021bb46aefcecfd4b1`.
 
 ## Final project submission
 
