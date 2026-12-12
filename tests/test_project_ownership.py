@@ -49,8 +49,14 @@ def test_authenticated_workspaces_isolate_project_routes_and_worker_results(serv
         assert client.get(artifact, headers=second).status_code == 404
         assert client.get(path + "/download").status_code == 200
         assert client.get(path + "/download", headers=second).status_code == 404
-        assert client.post(path + "/preview", json={}).status_code == 409
+        preview = client.post(path + "/preview", json={})
+        assert preview.status_code == 200
+        session = preview.json()["session_id"]
         assert client.post(path + "/preview", headers=second, json={}).status_code == 404
+        # Another account cannot read or close the owner's preview session.
+        assert client.get(f"/api/previews/{session}/view/", headers=second).status_code == 404
+        assert client.post(f"/api/previews/{session}/close", headers=second, json={}).status_code == 404
+        assert client.post(f"/api/previews/{session}/close", json={}).status_code == 200
         assert client.post(path + "/delete", headers=second, json={}).status_code == 404
 
         client.headers.update(second)

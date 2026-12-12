@@ -68,7 +68,7 @@ def test_closed_session_does_not_run_docker_cleanup(tmp_path, monkeypatch):
     manager = PreviewManager(Settings(_env_file=None))
     key = manager.create(tmp_path)
     manager.close(key)
-    monkeypatch.setattr('app.preview.subprocess.run', lambda *args, **kwargs: pytest.fail('No container was started'))
+    monkeypatch.setattr('app.sandbox.subprocess.run', lambda *args, **kwargs: pytest.fail('No container was started'))
     with pytest.raises(PreviewError, match='Preview expired or exhausted'):
         manager.render(key, 'GET', '/')
 
@@ -133,8 +133,8 @@ def test_invalid_preview_response_does_not_replace_session_data(tmp_path, monkey
             return 0
 
     monkeypatch.setattr(manager.sandbox, 'readiness', lambda: (True, 'Test fixture'))
-    monkeypatch.setattr('app.preview.subprocess.Popen', lambda *args, **kwargs: CompletedProcessWithInvalidHeaders())
-    monkeypatch.setattr('app.preview.subprocess.run', lambda *args, **kwargs: None)
+    monkeypatch.setattr('app.sandbox.subprocess.Popen', lambda *args, **kwargs: CompletedProcessWithInvalidHeaders())
+    monkeypatch.setattr('app.sandbox.subprocess.run', lambda *args, **kwargs: None)
     with pytest.raises(PreviewError, match='Invalid preview response headers'):
         manager.render(key, 'POST', '/api/records', interactive=True)
     assert manager.sessions[key]['data'] == prior

@@ -204,3 +204,7 @@ footer { padding:25px 38px; font-size:10px; color:#7b8f94; border-top:1px solid 
 }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none !important; transition:none !important; scroll-behavior:auto !important; } }
 .application-contract{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px;margin:18px 0}.contract-page{border:1px solid var(--line);border-radius:14px;padding:18px;min-width:0}.contract-page h4{margin:0 0 12px}.contract-page p,.contract-page li{font-size:13px;overflow-wrap:anywhere}.contract-page ul{padding-left:20px}.contract-json{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;max-height:400px;overflow:auto}
+
+.account-menu { display:inline-flex; gap:6px; align-items:center; }
+.account-name { max-width:160px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+@media(max-width:760px){ .account-name { max-width:110px; } }

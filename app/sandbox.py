@@ -25,6 +25,10 @@ def redact(text):
     return SECRET_FORMATS.sub("[REDACTED]", text)
 
 
+class PreviewExecutionError(ValueError):
+    """Fixed failure messages from the isolated preview runtime."""
+
+
 class DockerSandbox:
     """Trusted controller. Generated containers receive only a read-only source mount."""
 
@@ -182,3 +186,53 @@ class DockerSandbox:
                 subprocess.run(self.cli() + ["rm", "-f", name], capture_output=True, timeout=10)
             except (subprocess.TimeoutExpired, OSError):
                 pass
+
+    def render(self, directory, payload):
+        ready, message = self.readiness()
+        if not ready:
+            raise PreviewExecutionError(message)
+        name = "agent-preview-" + uuid4().hex
+        command = self.command(directory, name)
+        command.insert(len(self.cli()) + 1, "--interactive")
+        command[-3:] = ["python", "-I", "/opt/quality/preview.py"]
+        process = None
+        captured = bytearray()
+
+        try:
+            process = subprocess.Popen(
+                command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+            )
+
+            def drain():
+                while chunk := process.stdout.read(4096):
+                    captured.extend(chunk[:max(0, 524288 - len(captured))])
+
+            def send():
+                try:
+                    process.stdin.write(payload)
+                    process.stdin.close()
+                except OSError:
+                    pass
+
+            reader = Thread(target=drain, daemon=True)
+            writer = Thread(target=send, daemon=True)
+            reader.start()
+            writer.start()
+            code = process.wait(timeout=20)
+            writer.join(timeout=1)
+            reader.join(timeout=2)
+            if code or len(captured) >= 524288:
+                raise PreviewExecutionError(
+                    "Web preview stopped safely; the WSGI application did not produce a valid response."
+                )
+            return bytes(captured)
+        except (OSError, subprocess.SubprocessError):
+            if process and process.poll() is None:
+                process.kill()
+            raise PreviewExecutionError("Preview failed safely inside Docker. Review WSGI compatibility or restart the preview.") from None
+        finally:
+            if process is not None:
+                try:
+                    subprocess.run(self.cli() + ["rm", "-f", name], capture_output=True, timeout=10)
+                except (subprocess.TimeoutExpired, OSError):
+                    pass

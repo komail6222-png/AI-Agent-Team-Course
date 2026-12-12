@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from inspect import iscoroutinefunction
 from pathlib import Path
 from re import fullmatch
 from threading import Lock
@@ -6,7 +7,8 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from pydantic import BaseModel, Field
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import inspect
 from sqlalchemy.exc import SQLAlchemyError
@@ -14,11 +16,13 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.concurrency import run_in_threadpool
 
 from app.artifacts import ArtifactIntegrityError
+from app.auth import Accounts, AuthError
 from app.codespace import forwarded_origin
 from app.config import Settings
 from app.db import Base, database
 from app.runtime import RuntimeKeeper, wait_database
 from app.sandbox import DockerSandbox
+from app.sandbox_worker import UnixSandbox
 from app.schemas import ApprovePlan, CreateProject, PreviewRequest, RevisePlan, State, UpdateProject, ReviseRequirements, ResolveClarifications, ReviewBrowserSource, SourceFile, RetryFrontendRequest, QuizBrowserEvidence, ListBrowserEvidence
 from app.schemas import DocumentationRecoveryRequest, WorkflowRequest
 from app.preview import PreviewError, PreviewManager
@@ -43,7 +47,9 @@ def create_app(settings=None, service=None, *, authenticated_owner=None):
     workspace_origin = forwarded_origin(8000)
     preview_origin = forwarded_origin(8002) or ORIGIN
     local_runtime = LocalRuntime(settings)
-    previews = PreviewManager(settings)
+    sandbox = (UnixSandbox(settings.sandbox_worker_socket, settings.sandbox_timeout_seconds + 25)
+               if settings.sandbox_worker_socket else DockerSandbox(settings))
+    previews = PreviewManager(settings, sandbox)
     gateway = PreviewGateway(previews)
     browser_check_lock = Lock()
     engine = None
@@ -53,7 +59,11 @@ def create_app(settings=None, service=None, *, authenticated_owner=None):
         if settings.local_preview:
             # Explicitly labeled preview/test backend, never a hidden fallback from MySQL.
             Base.metadata.create_all(engine)
-        service = ProjectService(sessions, settings, DockerSandbox(settings))
+        service = ProjectService(sessions, settings, sandbox)
+    accounts = Accounts(settings, service.sessions) if settings.auth_mode == "accounts" else None
+    if accounts is not None and authenticated_owner is None:
+        authenticated_owner = accounts.owner
+    hosted = authenticated_owner is not None
 
     @asynccontextmanager
     async def lifespan(application):
@@ -63,7 +73,8 @@ def create_app(settings=None, service=None, *, authenticated_owner=None):
             if engine is not None:
                 try:
                     wait_database(engine)
-                    if not {"projects", "project_owners"} <= set(inspect(engine).get_table_names()):
+                    required = {"projects", "project_owners"} | ({"users", "user_sessions"} if accounts else set())
+                    if not required <= set(inspect(engine).get_table_names()):
                         raise RuntimeError(
                             "Database is not migrated. Run uv run python -m alembic upgrade head."
                         )
@@ -82,7 +93,8 @@ def create_app(settings=None, service=None, *, authenticated_owner=None):
             if engine is not None:
                 engine.dispose()
 
-    application = FastAPI(title="AI Agent Team", version="0.1.0", lifespan=lifespan)
+    docs = {} if not hosted else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    application = FastAPI(title="AI Agent Team", version="0.1.0", lifespan=lifespan, **docs)
     application.state.service = service
     workspace_hosts = ["localhost", "127.0.0.1", "testserver"]
     if workspace_origin:
@@ -98,15 +110,28 @@ def create_app(settings=None, service=None, *, authenticated_owner=None):
             and origin != (workspace_origin or str(request.base_url).rstrip("/"))
         ):
             return JSONResponse({"detail": "Cross-origin changes are not permitted"}, status_code=403)
-        if authenticated_owner is None:
+        path = request.url.path
+        # Database accounts serve their own sign-in page; other authenticators keep every route private.
+        public = accounts is not None and (path == "/login" or path.startswith(("/static/", "/api/auth/")))
+        if authenticated_owner is None or public:
             response = await call_next(request)
         else:
-            owner_key = await authenticated_owner(request)
+            if iscoroutinefunction(authenticated_owner):
+                owner_key = await authenticated_owner(request)
+            else:
+                owner_key = await run_in_threadpool(authenticated_owner, request)
             if not isinstance(owner_key, str) or not fullmatch(r"[0-9a-f]{64}", owner_key):
+                if accounts is not None and request.method == "GET" and not path.startswith("/api/"):
+                    return RedirectResponse("/login", status_code=303)
                 return JSONResponse({"detail": "Authentication required"}, status_code=401)
             with service.as_owner(owner_key):
                 response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "same-origin"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=()"
+        if settings.session_cookie_secure:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         response.headers.setdefault("Content-Security-Policy", (
             "default-src 'self'; script-src 'self'; style-src 'self'; "
             f"img-src 'self' data:; frame-src 'self' {preview_origin}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
@@ -303,8 +328,7 @@ def create_app(settings=None, service=None, *, authenticated_owner=None):
     @application.post("/api/projects/{project_id}/preview")
     def start_preview(project_id: str, request: PreviewRequest):
         snapshot = service.snapshot(project_id, request.run_id)
-        if authenticated_owner is not None:
-            raise Conflict("Preview requires an isolated hosted preview service")
+        owner = service.current_owner()
         if snapshot["kind"] != "web" or snapshot["state"] not in {"completed", "superseded"}:
             raise Conflict("Web preview requires a completed, tested web project")
         if not any(q["attempt"] == snapshot["repairs"] and q["status"] == "passed" and q["executed"]
@@ -342,9 +366,9 @@ def create_app(settings=None, service=None, *, authenticated_owner=None):
                 expected=compile_storefront(spec,snapshot['plan'])
             if expected is not None and (set(contents) != {f.path for f in expected.files} or any(contents.get(f.path)!=f.content for f in expected.files)):
                 raise Conflict('Interactive preview only permits exact tested reviewed application assets')
-            key = previews.create(directory, interactive=True, manifest=manifest)
+            key = previews.create(directory, interactive=True, manifest=manifest, owner=owner)
             return {'session_id':key,'url':f'{preview_origin}/sessions/{key}/view/','expires_in_seconds':3600,'interactive':True,'request_limit':240}
-        key = previews.create(directory, manifest=manifest)
+        key = previews.create(directory, manifest=manifest, owner=owner)
         return {"session_id": key, "url": f"/api/previews/{key}/view/", "expires_in_seconds": 600,'interactive':False,'request_limit':40}
 
     @application.post("/api/projects/{project_id}/run-browser-check")
@@ -387,14 +411,13 @@ def create_app(settings=None, service=None, *, authenticated_owner=None):
 
     @application.post("/api/previews/{session_id}/close")
     def close_preview(session_id: str):
-        if authenticated_owner is not None:
+        if not previews.close(session_id, owner=service.current_owner()):
             raise NotFound("Preview session was not found")
-        previews.close(session_id)
         return {"closed": True}
 
     @application.api_route("/api/previews/{session_id}/view/{path:path}", methods=["GET", "POST"])
     async def preview_view(session_id: str, path: str, request: Request):
-        if authenticated_owner is not None:
+        if not previews.owned(session_id, service.current_owner()):
             raise NotFound("Preview session was not found")
         raw = bytearray()
         if request.method == "POST":
@@ -419,11 +442,69 @@ def create_app(settings=None, service=None, *, authenticated_owner=None):
             headers["Content-Disposition"] = 'attachment; filename="preview-export.csv"'
         return Response(content, status_code=status, media_type=mime, headers=headers)
 
+    class Credentials(BaseModel):
+        username: str = Field(max_length=64)
+        password: str = Field(max_length=256)
+        invite_code: str = Field(default="", max_length=128)
+
+    def account_response(token, user, status=200):
+        response = JSONResponse({"username": user.username}, status_code=status)
+        accounts.set_cookie(response, token)
+        return response
+
+    def require_accounts():
+        if accounts is None:
+            raise NotFound("Accounts are not enabled in this workspace")
+
+    @application.exception_handler(AuthError)
+    async def auth_failure(request, error):
+        return JSONResponse({"detail": str(error)}, status_code=error.status)
+
+    @application.get("/api/auth/config")
+    def auth_config():
+        return {"accounts": accounts is not None,
+                "registration": settings.registration if accounts is not None else "closed"}
+
+    @application.get("/api/auth/me")
+    def auth_me(request: Request):
+        if accounts is None:
+            return {"accounts": False, "username": None}
+        user = accounts.user_for(request)
+        if user is None:
+            return JSONResponse({"detail": "Authentication required"}, status_code=401)
+        return {"accounts": True, "username": user.username}
+
+    @application.post("/api/auth/register", status_code=201)
+    def auth_register(request: Request, body: Credentials):
+        require_accounts()
+        token, user = accounts.register(request, body.username, body.password, body.invite_code)
+        return account_response(token, user, 201)
+
+    @application.post("/api/auth/login")
+    def auth_login(request: Request, body: Credentials):
+        require_accounts()
+        token, user = accounts.login(request, body.username, body.password)
+        return account_response(token, user)
+
+    @application.post("/api/auth/logout")
+    def auth_logout(request: Request):
+        require_accounts()
+        accounts.logout(request)
+        response = JSONResponse({"signed_out": True})
+        accounts.clear_cookie(response)
+        return response
+
     static = Path(__file__).parent / "static"
     application.mount("/static", StaticFiles(directory=static), name="static")
 
     @application.get("/", include_in_schema=False)
     def home():
         return FileResponse(static / "index.html")
+
+    @application.get("/login", include_in_schema=False)
+    def login_page(request: Request):
+        if accounts is None or accounts.user_for(request) is not None:
+            return RedirectResponse("/", status_code=303)
+        return FileResponse(static / "login.html")
 
     return application

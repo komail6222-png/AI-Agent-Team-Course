@@ -9,7 +9,16 @@ after acceptance tests pass. The browser workspace displays the plan, agent acti
 and downloadable files.
 
 This course snapshot contains source, migrations, tests, Docker setup and dependency pins. It is based
-on the team development branch at revision `f12d30a7df1076b7e483682e3b4391124f982d16`.
+on the team development branch at revision `2324b0dd1bec18e739f0a1d401030048f6573e02`.
+
+## Final project submission
+
+- **Presentation:** open [`presentation/index-clubhub.html`](presentation/index-clubhub.html) in Chrome or Edge
+  (offline, interactive), or see [`presentation/AI_Agent_Team_Defense_ClubHub.pdf`](presentation/AI_Agent_Team_Defense_ClubHub.pdf).
+  The [presenter guide](presentation/README.md) lists the running order.
+- **Demonstration project:** ClubHub IAU, planned, built and tested by the three agents with a local model
+  (12 of 12 Docker acceptance checks, no repairs).
+- **Hosted pilot:** sign-in and per-account projects are described in [deploy/accounts.md](deploy/accounts.md).
 
 ## Run in the browser
 

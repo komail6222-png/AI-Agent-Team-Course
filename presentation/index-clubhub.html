@@ -1,0 +1,485 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Agent Team · CSC 305 project defense · ClubHub IAU</title>
+<link rel="stylesheet" href="deck.css">
+</head>
+<body>
+<div id="viewport">
+<main id="stage" aria-live="polite">
+  <div id="progress"></div>
+  <div id="counter"><b>1</b> / 19</div>
+
+  <!-- 1 · Title -->
+  <section class="slide title-slide" data-stage="none" data-title="AI Agent Team">
+    <div class="brand">
+      <div class="mark">AT</div>
+      <div class="meta"><b>CSC 305 Software Engineering</b>Imam Abdulrahman Bin Faisal University · Semester 1, 2026/2027</div>
+    </div>
+    <h1>AI Agent<br>Team</h1>
+    <p class="sub">Three AI agents turn a software idea into a tested prototype. Nothing is built until a person approves the plan.</p>
+    <div class="hero3d" id="hero3d" aria-hidden="true"></div>
+    <div class="hero-rail" aria-hidden="true">
+      <div class="node"><b>Idea</b>Your brief</div>
+      <div class="wire"></div>
+      <div class="node"><b class="c-plan">Planning</b>Requirements, design</div>
+      <div class="wire"></div>
+      <div class="node"><b class="c-gate">Approval</b>A person decides</div>
+      <div class="wire"></div>
+      <div class="node"><b class="c-dev">Development</b>Code, repairs</div>
+      <div class="wire"></div>
+      <div class="node"><b class="c-qa">Quality</b>Tests, guides</div>
+      <div class="wire"></div>
+      <div class="node"><b>Delivered</b>Tested ZIP</div>
+    </div>
+    <div class="team-line"><span><b>Kamel Al-Khamis</b> team leader</span><span><b>Hashem</b></span><span><b>Ali Al-Khars</b></span><span><b>Bandar</b></span><span><b>Mohammed</b></span></div>
+    <aside class="notes">Kamel: Good morning. We are the AI Agent Team for CSC 305. Our system takes an idea for a small web app or command-line tool and three AI agents plan it, build it and test it. The key rule: a person approves the plan before any code is written. The line along the bottom is our pipeline; it follows us through the talk.</aside>
+  </section>
+
+  <!-- Agenda -->
+  <section class="slide" data-stage="idea" data-presenter="Kamel" data-title="Agenda">
+    <div class="presenter"><span class="avatar">K</span><b>Kamel</b> presents</div>
+    <h2>Agenda</h2>
+    <ol class="agenda">
+      <li><b>The problem and our approach</b><span>Kamel</span></li>
+      <li><b>Scope and the Planning agent</b><span>Hashem</span></li>
+      <li><b>Human approval, data and recovery</b><span>Mohammed</span></li>
+      <li><b>Development and architecture</b><span>Ali</span></li>
+      <li><b>Quality, the Docker sandbox and evidence</b><span>Bandar, Mohammed</span></li>
+      <li><b>The live system, server rules and limits</b><span>Bandar, Hashem, Ali</span></li>
+      <li><b>Conclusion and questions</b><span>Ali, Kamel</span></li>
+    </ol>
+    <aside class="notes">Kamel: Here is our plan for the next fourteen minutes. I will start with the problem and how the system works. Each of us then presents the part we owned, and we finish with a summary and your questions.</aside>
+  </section>
+
+  <!-- 2 · Problem -->
+  <section class="slide" data-stage="idea" data-presenter="Kamel" data-title="The problem">
+    <div class="presenter"><span class="avatar">K</span><b>Kamel</b> presents</div>
+    <h2>Asking AI for code is easy. Trusting it is not.</h2>
+    <div class="problem-grid">
+      <div>
+        <h3>The idea is vague</h3>
+        <p>A one-line request leaves out users, rules and edge cases. The AI fills the gaps with guesses.</p>
+        <p class="answer"><span class="c-plan">Our answer:</span> Planning writes numbered requirements and a separate design, and asks when something is unclear.</p>
+      </div>
+      <div>
+        <h3>Nobody checks the code</h3>
+        <p>Generated code often looks right and fails on the first real input, and no one notices until later.</p>
+        <p class="answer"><span class="c-qa">Our answer:</span> Quality runs real tests and sends defects back to Development, at most twice.</p>
+      </div>
+      <div>
+        <h3>Running it is risky</h3>
+        <p>Unknown code on your own machine can read files, reach the network or never stop.</p>
+        <p class="answer"><span class="c-dev">Our answer:</span> Every check runs in a locked Docker container with no network and strict limits.</p>
+      </div>
+    </div>
+    <aside class="notes">Kamel: Three problems motivated the project. First, a short idea is ambiguous and an AI will silently guess. Second, generated code is rarely verified. Third, executing unknown code is a security risk. Each column shows our answer, and each answer is one part of the system you will see.</aside>
+  </section>
+
+  <!-- 3 · Solution overview: interactive run -->
+  <section class="slide" data-stage="idea" data-presenter="Kamel" data-title="How it works">
+    <div class="presenter"><span class="avatar">K</span><b>Kamel</b> presents</div>
+    <h2>One brief, three agents, one person in control</h2>
+    <div class="pipe3d" id="pipe3d" aria-label="3D replay of the three-agent pipeline"></div>
+    <div class="flow" id="flow">
+      <div class="step" data-k="idea" style="--accent: var(--ink)"><div class="bar"></div><div class="who">Input</div><h3>Idea</h3><p>A student club describes ClubHub IAU, for events and registrations.</p><div class="state">waiting</div></div>
+      <div class="step" data-k="plan" style="--accent: var(--plan)"><div class="bar"></div><div class="who">Agent 1</div><h3>Planning</h3><p>14 requirements and a separate design.</p><div class="state">waiting</div></div>
+      <div class="step" data-k="gate" style="--accent: var(--gate)"><div class="bar"></div><div class="who">Human</div><h3>Approval</h3><p>Requirements and design approved on version 3.</p><div class="state">waiting</div></div>
+      <div class="step" data-k="dev" style="--accent: var(--dev)"><div class="bar"></div><div class="who">Agent 2</div><h3>Development</h3><p>Builds the approved app: 10 source files.</p><div class="state">waiting</div></div>
+      <div class="step" data-k="qa" style="--accent: var(--qa)"><div class="bar"></div><div class="who">Agent 3</div><h3>Quality</h3><p>12 checks in Docker, then user and developer guides.</p><div class="state">waiting</div></div>
+      <div class="step" data-k="out" style="--accent: var(--ok)"><div class="bar"></div><div class="who">Output</div><h3>Delivered</h3><p>Live preview and a verified ZIP.</p><div class="state">waiting</div></div>
+    </div>
+    <div class="run-row">
+      <button class="btn" id="run-flow">Run the pipeline</button>
+      <button class="btn" id="approve-flow" hidden style="background: var(--gate); border-color: var(--gate)">Approve plan v3</button>
+      <div class="log" id="flow-log"><div class="k">Replay of the recorded ClubHub IAU run. No AI is called.</div></div>
+    </div>
+    <aside class="notes">Kamel: Click "Run the pipeline". This replays our real ClubHub IAU run. Planning produces requirements and design, then the pipeline stops and waits for a person. Click Approve. Development builds, Quality runs twelve checks inside Docker, and only then writes the guides. The log lines are taken from the recorded run.</aside>
+  </section>
+
+  <!-- 4 · Scope: five to three -->
+  <section class="slide" data-stage="idea" data-presenter="Hashem" data-title="Five roles, three agents">
+    <div class="presenter"><span class="avatar">H</span><b>Hashem</b> presents</div>
+    <h2>Five proposal roles became three agents</h2>
+    <p class="lede">The revised SPMP merges related stages, so each agent owns one complete handoff and fewer details are lost between them.</p>
+    <div style="margin-top: 36px">
+      <div class="merge-toggle" role="group" aria-label="Compare structures">
+        <button id="m-five" aria-pressed="false">Proposal: five agents</button>
+        <button id="m-three" aria-pressed="true">SPMP: three agents</button>
+      </div>
+    </div>
+    <div class="merge three" id="merge">
+      <div class="role" style="left: 0; --to: var(--plan)"><b>Requirements</b><span>gathers needs</span><em>joins Planning</em></div>
+      <div class="role" style="left: 344px; --to: var(--plan)"><b>Design</b><span>architecture</span><em>joins Planning</em></div>
+      <div class="role" style="left: 688px; --to: var(--dev)"><b>Coding</b><span>writes code</span><em>becomes Development</em></div>
+      <div class="role" style="left: 1032px; --to: var(--qa)"><b>Testing</b><span>runs tests</span><em>joins Quality</em></div>
+      <div class="role" style="left: 1376px; width: 304px; --to: var(--qa)"><b>Documentation</b><span>writes guides</span><em>joins Quality</em></div>
+      <div class="agent" style="left: 0; width: 680px; --accent: var(--plan)"><h3>Planning</h3><p>Requirements, then a separate design. Both need human approval.</p></div>
+      <div class="agent" style="left: 688px; width: 336px; --accent: var(--dev)"><h3>Development</h3><p>Code and repairs.</p></div>
+      <div class="agent" style="left: 1032px; width: 648px; --accent: var(--qa)"><h3>Quality</h3><p>Tests in Docker first. Guides only after the tests pass.</p></div>
+    </div>
+    <div class="support-row">Supporting parts, not agents: <span class="chip">LangGraph orchestration</span><span class="chip">Provider adapters</span><span class="chip">MySQL storage</span><span class="chip">Docker sandbox</span></div>
+    <aside class="notes">Hashem: Our Idea and Proposal documents had five agents. The revised SPMP, which is our authoritative scope, keeps exactly three. Press the toggle to show the five roles, then switch back to see how they merge: requirements and design are two internal stages of Planning, testing and documentation are two internal stages of Quality. Fewer handoffs means fewer places where information is lost.</aside>
+  </section>
+
+  <!-- 5 · Planning and traceability -->
+  <section class="slide" data-stage="planning" data-presenter="Hashem" data-title="Planning and traceability">
+    <div class="presenter"><span class="avatar">H</span><b>Hashem</b> presents</div>
+    <h2>Each requirement traces to the test that proves it</h2>
+    <div class="trace compact">
+      <div class="req-list" id="req-list"></div>
+      <div class="panel trace-card" style="--accent: var(--plan)">
+        <div class="caption" id="req-id">REQ-01 · ClubHub IAU, plan version 3</div>
+        <p class="req-text" id="req-text"></p>
+        <div class="chain">
+          <div><small>Page</small><b id="tr-page"></b></div>
+          <div><small>Behaviour</small><b id="tr-beh"></b></div>
+          <div><small>Fields</small><b id="tr-fields"></b></div>
+          <div style="--accent: var(--qa)"><small>Acceptance cases</small><b id="tr-tests"></b></div>
+        </div>
+        <p class="trace-foot" id="req-crit"></p>
+        <p class="trace-flag">The first ClubHub design was rejected twice by trace validation: it mapped fields to the wrong collection. Planning revised it; nothing invalid was accepted.</p>
+      </div>
+    </div>
+    <aside class="notes">Hashem: These are the fourteen real requirements Planning produced for ClubHub IAU. The first design was rejected twice by our trace validation, because it listed fields under the wrong collection; Planning revised it, and we corrected the wording of some acceptance criteria with the direct editor, which calls no AI. Click any of them. The card shows where it lives in the design: the page, the behaviour, the data fields, and the acceptance cases that test it. The system checks this mapping before approval: a requirement that points to a field or page that does not exist stops the plan. Open questions also block approval.</aside>
+  </section>
+
+  <!-- 6 · Approval gate -->
+  <section class="slide" data-stage="approval" data-presenter="Mohammed" data-title="The approval gate">
+    <div class="presenter"><span class="avatar">M</span><b>Mohammed</b> presents</div>
+    <h2>Approval is tied to one exact plan version</h2>
+    <div class="gate">
+      <div class="panel plan-card">
+        <div class="plan-head"><h3 id="g-version">ClubHub IAU · version 3</h3><span class="chip" style="background: var(--plan-soft)"><span class="dot bg-plan"></span>14 requirements</span></div>
+        <p class="digest" id="g-digest">SHA-256 4cc12afbe2dd933340db72cfcb2cc702e77f2b16589da59bdd8b88fdc460988d</p>
+        <label class="check" id="c-req"><input type="checkbox" id="g-req"> I approve the requirements of this version</label>
+        <label class="check" id="c-des"><input type="checkbox" id="g-des"> I approve the design of this version</label>
+        <div class="gate-actions">
+          <button class="btn ghost" id="g-edit">Edit a requirement</button>
+          <button class="btn ghost" id="g-reset">Reset</button>
+        </div>
+      </div>
+      <div class="verdict" id="verdict">
+        <svg class="lock" viewBox="0 0 64 64" fill="none" stroke="#fff" stroke-width="5" aria-hidden="true"><rect x="12" y="28" width="40" height="30" rx="6"/><path id="shackle" d="M20 28v-8a12 12 0 0 1 24 0v8"/></svg>
+        <div class="big" id="v-big">Build locked</div>
+        <p id="v-text">Development cannot start. Both approvals are needed on the current version.</p>
+        <p class="audit" id="v-audit">The server refuses an early build with HTTP 409, whatever the browser shows.</p>
+      </div>
+    </div>
+    <aside class="notes">Mohammed: This is the human gate. Each approval is a MySQL record tied to one plan version and its SHA-256 digest. Tick both boxes and the build unlocks. Now click "Edit a requirement": the plan becomes version 4 with a new digest, and the approvals reset. Old approvals are kept for audit, but they can never authorise code for a different version. This is enforced on the server: in our DeadlineDesk rehearsal, a build request before approval returned HTTP 409.</aside>
+  </section>
+
+  <!-- 7 · Development and providers -->
+  <section class="slide" data-stage="development" data-presenter="Ali" data-title="Development">
+    <div class="presenter"><span class="avatar">A</span><b>Ali</b> presents</div>
+    <h2>Development builds only what was approved</h2>
+    <div class="dev">
+      <div>
+        <div class="contract"><span class="c"># Part of the approved design, version 3</span>
+<span class="k">collection</span> events:
+  <span class="k">layout</span>  calendar <span class="k">by</span> date
+  title     text    <span class="s">required</span>
+  date      date    <span class="s">required</span>
+  category  choice  <span class="s">Workshop | Competition | …</span>
+<span class="k">collection</span> registrations:
+  event     <span class="k">→</span> events <span class="s">required</span>
+  role      choice  <span class="s">Attendee | Volunteer | Organizer</span>
+  <span class="k">unique</span>    student_name + event</div>
+        <p class="compile"><span class="dot bg-dev"></span><span>Compiled through the reviewed runtime into <b>10 source files</b>: Python backend, HTML, CSS and JavaScript.</span></p>
+        <p class="support">Development checks every requirement ID against the contract. It cannot add fields or change the theme after approval.</p>
+      </div>
+      <div>
+        <div class="prov-tabs" role="group" aria-label="AI provider">
+          <button data-p="mock" aria-pressed="false">Mock</button>
+          <button data-p="ollama" aria-pressed="true">Local Ollama</button>
+          <button data-p="openai" aria-pressed="false">OpenAI</button>
+          <button data-p="gemini" aria-pressed="false">Gemini</button>
+        </div>
+        <div class="panel prov-card">
+          <h3 id="p-name"></h3>
+          <dl>
+            <dt>Runs</dt><dd id="p-where"></dd>
+            <dt>Model</dt><dd id="p-model"></dd>
+            <dt>Limit</dt><dd id="p-limit"></dd>
+            <dt>Used for</dt><dd id="p-use"></dd>
+          </dl>
+        </div>
+        <p class="support">Every model reply is validated against a schema. Invalid output is retried within the limit, never accepted.</p>
+      </div>
+    </div>
+    <aside class="notes">Ali: On the left is part of the approved application contract. Development compiles exactly this through our reviewed runtime, so the result matches what the person approved. On the right, the provider layer: the same agents run on a deterministic mock for tests, on Ollama locally with no cloud key, on OpenAI, or on Gemini for the hosted site. Click each one. Every reply is checked against a schema, and every attempt is counted against a hard limit.</aside>
+  </section>
+
+  <!-- 8 · Quality loop -->
+  <section class="slide" data-stage="quality" data-presenter="Bandar" data-title="Quality and repairs">
+    <div class="presenter"><span class="avatar">B</span><b>Bandar</b> presents</div>
+    <h2>Quality tests, and Development gets two repairs</h2>
+    <div class="qa">
+      <div>
+        <div class="scenarios" id="scen">
+          <button data-s="clean" aria-pressed="true"><b>Clean build</b><span>What happened with ClubHub</span></button>
+          <button data-s="fixed" aria-pressed="false"><b>A defect, then fixed</b><span>One repair corrects it</span></button>
+          <button data-s="stuck" aria-pressed="false"><b>A defect that persists</b><span>Both repairs fail</span></button>
+        </div>
+        <div class="repairs">Repairs used <span class="pip" id="pip1"></span><span class="pip" id="pip2"></span> <b id="rep-count">0 / 2</b></div>
+        <button class="btn" id="run-qa" style="margin-top: 28px">Run Quality</button>
+      </div>
+      <div>
+        <div class="timeline" id="qa-timeline"></div>
+        <div class="outcome" id="qa-outcome"></div>
+      </div>
+    </div>
+    <aside class="notes">Bandar: Quality runs the acceptance tests inside Docker. Choose a scenario and run it. A clean build passes and goes to the guides; that is what happened with ClubHub IAU: twelve of twelve checks, zero repairs. If a test fails, Quality reports the defect and Development repairs it. The limit is two repairs. If the third test still fails, the system stops and asks a person; submitting the same build again cannot reset the counter. Guides are never written for failing code.</aside>
+  </section>
+
+  <!-- 9 · Sandbox -->
+  <section class="slide" data-stage="quality" data-presenter="Mohammed" data-title="The Docker sandbox">
+    <div class="presenter"><span class="avatar">M</span><b>Mohammed</b> presents</div>
+    <h2>Generated code never runs on the host</h2>
+    <div class="sandbox">
+      <div>
+        <p class="lede" style="margin: 0 0 28px">What if the generated code tries to…</p>
+        <div class="tries" id="tries">
+          <button data-c="net">Send data to the internet<small>open a network connection</small></button>
+          <button data-c="ro">Overwrite its own tests<small>write to the source folder</small></button>
+          <button data-c="root">Take over the machine<small>act as root, gain privileges</small></button>
+          <button data-c="mem">Eat all the memory<small>allocate without limit</small></button>
+          <button data-c="pid">Spawn endless processes<small>fork bomb</small></button>
+          <button data-c="time">Run forever<small>infinite loop</small></button>
+          <button data-c="key">Read the API key<small>look for secrets</small></button>
+          <button data-c="sock">Control Docker itself<small>use the Docker socket</small></button>
+        </div>
+      </div>
+      <div class="box">
+        <h3>Disposable container</h3>
+        <div class="sand3d" id="sand3d" title="Drag to turn the container"></div>
+        <div class="controls" id="controls">
+          <div class="control" data-c="net"><span class="dot"></span>No network</div>
+          <div class="control" data-c="ro"><span class="dot"></span>Read-only source</div>
+          <div class="control" data-c="root"><span class="dot"></span>Non-root, no capabilities</div>
+          <div class="control" data-c="mem"><span class="dot"></span>256 MB memory</div>
+          <div class="control" data-c="pid"><span class="dot"></span>64 processes, 1 CPU</div>
+          <div class="control" data-c="time"><span class="dot"></span>60-second timeout</div>
+          <div class="control" data-c="key"><span class="dot"></span>No secrets mounted</div>
+          <div class="control" data-c="sock"><span class="dot"></span>No Docker socket</div>
+        </div>
+        <p class="blocked" id="blocked">Choose an attempt to see which control stops it.</p>
+      </div>
+    </div>
+    <aside class="notes">Mohammed: Every test runs in a fresh Docker container that is thrown away afterwards. Click the attempts on the left: each one lights up the control that stops it. No network, a read-only source folder, a non-root user without Linux capabilities, 256 megabytes, 64 processes, one CPU and a 60-second timeout. No API keys or Docker socket are mounted. If Docker is not available, the system blocks; it never falls back to running code on the host. These limits reduce risk; we do not claim a formal security proof.</aside>
+  </section>
+
+  <!-- 10 · Architecture -->
+  <section class="slide" data-stage="platform" data-presenter="Ali" data-title="Architecture">
+    <div class="presenter"><span class="avatar">A</span><b>Ali</b> presents</div>
+    <h2>How the parts fit together</h2>
+    <div class="arch" id="arch">
+      <div class="arch3d" id="arch3d" aria-label="3D architecture: click a part for details"></div>
+      <svg id="arch-lines" aria-hidden="true"></svg>
+      <button class="node" data-n="browser" style="left: 0; top: 40px"><b>Browser</b><span>Workspace in HTML, CSS, JS</span></button>
+      <button class="node" data-n="edge" style="left: 320px; top: 40px"><b>Netlify edge</b><span>HTTPS, signed requests</span></button>
+      <button class="node" data-n="controller" style="left: 660px; top: 40px"><b>FastAPI controller</b><span>Port 8000, accounts, approvals</span></button>
+      <button class="node" data-n="worker" style="left: 1040px; top: 40px"><b>LangGraph workflow</b><span>One worker, bounded repairs</span></button>
+      <button class="node" data-n="providers" style="left: 1400px; top: 40px"><b>Provider adapters</b><span>Mock, Ollama, OpenAI, Gemini</span></button>
+      <button class="node" data-n="preview" style="left: 320px; top: 250px"><b>Preview gateway</b><span>Port 8002, separate origin</span></button>
+      <button class="node" data-n="mysql" style="left: 660px; top: 250px"><b>MySQL 8.4</b><span>Plans, approvals, runs, usage</span></button>
+      <button class="node" data-n="docker" style="left: 1040px; top: 250px"><b>Docker sandbox</b><span>Tests and backend, no network</span></button>
+      <button class="node" data-n="files" style="left: 1400px; top: 250px"><b>Artifact store</b><span>Hash-checked files, ZIP</span></button>
+      <div class="panel arch-detail" id="arch-detail"></div>
+    </div>
+    <aside class="notes">Ali: The controller is a FastAPI application. LangGraph routes the build, test, repair and documentation steps. Providers sit behind one interface. MySQL stores every plan, approval, run and model call. Generated apps are previewed on a separate origin, port 8002, so they cannot read the workspace. For the hosted version, Netlify forwards signed requests to our server. Click any box for details.</aside>
+  </section>
+
+  <!-- 11 · State and recovery -->
+  <section class="slide" data-stage="platform" data-presenter="Mohammed" data-title="State and recovery">
+    <div class="presenter"><span class="avatar">M</span><b>Mohammed</b> presents</div>
+    <h2>A crash can never fake a success</h2>
+    <div class="states" id="states">
+      <span class="st" data-s="planning">Planning</span><span class="arrow">›</span>
+      <span class="st" data-s="awaiting">Awaiting approval</span><span class="arrow">›</span>
+      <span class="st" data-s="queued">Queued</span><span class="arrow">›</span>
+      <span class="st" data-s="generating">Generating</span><span class="arrow">›</span>
+      <span class="st" data-s="testing">Testing</span><span class="arrow">›</span>
+      <span class="st" data-s="documenting">Documenting</span><span class="arrow">›</span>
+      <span class="st" data-s="completed">Completed</span>
+    </div>
+    <div class="branch"><span class="st" id="b-repair">Repairing, at most twice</span><span class="st" id="b-review">Needs human review</span><span class="st" id="b-blocked">Blocked: Docker unavailable</span></div>
+    <div class="restart-row">
+      <button class="btn" id="sm-run">Start a run</button>
+      <button class="btn ghost" id="sm-crash" disabled>Restart the server now</button>
+      <span class="restart-msg" id="sm-msg"></span>
+    </div>
+    <div class="recovery">
+      <div><h3>Transactions</h3><p>Approvals, revisions and budget reservations are written in MySQL transactions with row locks.</p></div>
+      <div><h3>Immutable checkpoints</h3><p>Each source version is stored with SHA-256 hashes. A download with altered bytes is refused.</p></div>
+      <div><h3>Honest restart</h3><p>Work that was active during a restart becomes "needs review". It is never replayed or marked done.</p></div>
+    </div>
+    <aside class="notes">Mohammed: A run moves through these states, all stored in MySQL. Click "Start a run", then restart the server in the middle. The run does not continue silently or claim success: it becomes "needs human review", and its saved checkpoint is kept. Each source version is stored with SHA-256 hashes, and downloads are verified against them.</aside>
+  </section>
+
+  <!-- 12 · Accounts and hosting -->
+  <section class="slide" data-stage="platform" data-presenter="Ali" data-title="Accounts and hosting">
+    <div class="presenter"><span class="avatar">A</span><b>Ali</b> presents</div>
+    <h2>Online, each account sees only its own projects</h2>
+    <div class="acct">
+      <div>
+        <img src="assets/hosted-login-crop.png" alt="Sign-in page of the hosted AI Agent Team site">
+        <div class="users">
+          <div class="user"><b>student1</b><div class="proj">Reading list tracker</div><div class="denied" id="u1-denied" hidden>student2's project: 404</div></div>
+          <div class="user"><b>student2</b><div class="proj">Gym attendance board</div><div class="denied" id="u2-denied" hidden>student1's project: 404</div></div>
+          <button class="btn ghost" id="cross" style="height: auto; white-space: normal; line-height: 1.3; font-size: 23px">Open the other account's project</button>
+        </div>
+      </div>
+      <ul class="guards">
+        <li><span class="n">1</span><div>Sign-in required for every page and API<span>Without a session, the API returns 401</span></div></li>
+        <li><span class="n">2</span><div>Passwords stored with salted scrypt<span>Sessions are HttpOnly, SameSite=Strict, secure cookies</span></div></li>
+        <li><span class="n">3</span><div>New accounts need an invitation code<span>Cross-site requests are refused</span></div></li>
+        <li><span class="n">4</span><div>Repeated wrong passwords are locked out<span>5 per username or 20 per client in 15 minutes</span></div></li>
+        <li><span class="n">5</span><div>Fair use per account<span>20 AI attempts, 2 active projects, 1 preview</span></div></li>
+      </ul>
+    </div>
+    <aside class="notes">Ali: We published the workspace at ai-agent-team-iau.netlify.app. Because it is public, we added accounts before using it further. Every page needs sign-in; projects, files, downloads and previews are scoped to the account. Click the button: the other account's project simply does not exist for you, the server returns 404. Passwords use salted scrypt, sessions are secure cookies, registration needs an invitation code, and each account has a fair AI allowance.</aside>
+  </section>
+
+  <!-- 13 · Walkthrough -->
+  <section class="slide" data-stage="delivery" data-presenter="Bandar" data-title="The real system">
+    <div class="presenter"><span class="avatar">B</span><b>Bandar</b> presents</div>
+    <h2>ClubHub IAU, built by the three agents</h2>
+    <div class="shots">
+      <div class="shot-tabs" id="shot-tabs">
+        <button data-i="0" aria-pressed="true">Workspace<span>Three agent cards, plan v3</span></button>
+        <button data-i="1" aria-pressed="false">Approved plan<span>Fourteen numbered requirements</span></button>
+        <button data-i="2" aria-pressed="false">Quality result<span>12 checks passed in Docker</span></button>
+        <button data-i="3" aria-pressed="false">Events by date<span>The agenda in its preview</span></button>
+        <button data-i="4" aria-pressed="false">On a phone<span>390 px wide</span></button>
+      </div>
+      <div>
+        <div class="shot-stage" id="shot-stage">
+        <div class="browser">
+          <div class="bar"><i></i><i></i><i></i><div class="url" id="shot-url">127.0.0.1:8000/?project=b62473c6…</div></div>
+          <div class="view" id="shot-view">
+            <img class="on cover" src="assets/clubhub/project-clean.png" alt="Workspace showing ClubHub IAU completed with Planning, Development and Quality cards">
+            <img class="cover" src="assets/clubhub/plan-requirements.png" alt="Approved requirements REQ-01 to REQ-14 of plan version 3">
+            <img src="assets/clubhub/panel-quality.png" alt="Quality result: 12 acceptance checks passed in Docker, exit 0">
+            <img class="cover" src="assets/clubhub/app-events.png" alt="Generated ClubHub IAU events page grouped by date">
+          </div>
+        </div>
+        <div class="phone-frame" aria-hidden="true"><img src="assets/clubhub/app-mobile.png" alt=""></div>
+        </div>
+        <p class="shot-note">Screenshots of our local workspace on 5 December 2026. Run 0eb9f05a, plan version 3, local model qwen3.5:9b, no paid requests.</p>
+      </div>
+    </div>
+    <aside class="notes">Bandar: These are real screenshots of ClubHub IAU, the project we use for our demo. The workspace with the three agents, the approved plan, Quality's result from Docker, and the generated website itself, on desktop and on a phone. The sample events and names were entered in a temporary preview session. If time allows, we switch to the live site after this slide.</aside>
+  </section>
+
+  <!-- Rules the server enforces -->
+  <section class="slide" data-stage="delivery" data-presenter="Hashem" data-title="Rules the server enforces">
+    <div class="presenter"><span class="avatar">H</span><b>Hashem</b> presents</div>
+    <h2>The server refuses what the plan forbids</h2>
+    <div class="rules" id="rules">
+      <div class="rule-col">
+        <button class="rule-try" data-r="dup" aria-pressed="false"><small>Try REQ-04</small><b>Register Sara Ahmed for the 24-Hour Hackathon again</b></button>
+        <button class="rule-try" data-r="del" aria-pressed="false"><small>Try REQ-05</small><b>Delete the 24-Hour Hackathon while it has registrations</b></button>
+        <div class="rule-path" aria-hidden="true">
+          <div class="hop h1"><b>Browser form</b><span>preview, port 8002</span></div>
+          <div class="wire"><i class="pk"></i></div>
+          <div class="hop h2"><b>Python backend</b><span>Docker, no network</span></div>
+        </div>
+        <div class="rule-answer" aria-live="polite"><small id="rule-req"></small><p id="rule-msg"></p></div>
+      </div>
+      <div class="rule-shots" id="rule-shots">
+        <div class="rule-empty">Choose a rule to send the request.</div>
+        <img data-r="dup" src="assets/clubhub/rule-duplicate-crop.png" alt="Add Registration form showing: A record already uses this unique combination: student_name, event">
+        <img data-r="del" src="assets/clubhub/rule-delete-crop.png" alt="Events page showing: Delete related records first.">
+      </div>
+    </div>
+    <p class="caption rule-note">Real responses and screenshots from the ClubHub IAU preview on 5 December 2026.</p>
+    <aside class="notes">Hashem: REQ-04 and REQ-05 are business rules, not just forms. Click the first: the browser sends the second registration to the Python backend inside Docker, and the server refuses it with this exact message. Click the second: deleting an event that still has registrations is refused, and the event stays. An event without registrations can still be deleted. These are the real responses from our ClubHub preview, not a mock.</aside>
+  </section>
+
+  <!-- 14 · Evidence -->
+  <section class="slide" data-stage="delivery" data-presenter="Bandar" data-title="Evidence">
+    <div class="presenter"><span class="avatar">B</span><b>Bandar</b> presents</div>
+    <h2>What we verified</h2>
+    <div class="stats">
+      <div><b>900</b><span>automated tests passing, with MySQL and real Docker</span></div>
+      <div><b>12/12</b><span>acceptance checks for ClubHub IAU in Docker</span></div>
+      <div><b>0</b><span>repairs needed for the approved build</span></div>
+      <div><b>2/2</b><span>business rules refused bad input on the server</span></div>
+      <div><b>0</b><span>paid AI requests for the demo run</span></div>
+    </div>
+    <div class="cases" id="cases"></div>
+    <aside class="notes">Bandar: The repository suite has 900 tests and passed with the separate MySQL test database and real Docker containers. For ClubHub IAU, Quality's twelve Docker checks passed first time, with no repairs. Our acceptance cases CH-01 to CH-08 cover creating events and registrations, both business rules, deleting, reload, search and CSV, phone width and the delivered ZIP. All eight were executed in the real preview. Click a case to see what it checks.</aside>
+  </section>
+
+  <!-- 15 · Limits and future -->
+  <section class="slide" data-stage="delivery" data-presenter="Hashem" data-title="Limits and next steps">
+    <div class="presenter"><span class="avatar">H</span><b>Hashem</b> presents</div>
+    <h2>What it does not do yet</h2>
+    <div class="limits">
+      <div>
+        <h3>Honest limits</h3>
+        <ul>
+          <li>Small web apps and command-line tools<span>No production deployment, no external integrations</span></li>
+          <li>General apps use a reviewed runtime<span>The AI designs the app; reviewed code implements the contract</span></li>
+          <li>Passing tests prove what they check<span>They are not proof of correctness for any idea</span></li>
+          <li>Docker limits reduce risk<span>They are not a formal security guarantee</span></li>
+        </ul>
+      </div>
+      <div class="next">
+        <h3>Next steps</h3>
+        <ul>
+          <li>Free-form AI-written apps<span>Our experimental path still needs reliability work</span></li>
+          <li>More evaluation with live models<span>Measure quality, cost and time on fixed sample ideas</span></li>
+          <li>Scale the hosted service<span>More workers with durable job leases</span></li>
+          <li>Install as a phone app<span>Prepared, but needs device testing</span></li>
+        </ul>
+      </div>
+    </div>
+    <aside class="notes">Hashem: We want to be clear about scope. The system targets small prototypes. For general web apps, the AI designs the application and a reviewed runtime implements it; we do not claim it can generate arbitrary software. Tests prove only what they test, and Docker limits are risk reduction, not a proof. Next, we would improve the free-form generation path, evaluate live models on fixed samples, and scale the hosted service.</aside>
+  </section>
+
+  <!-- Conclusion -->
+  <section class="slide" data-stage="delivery" data-presenter="Ali" data-title="Conclusion">
+    <div class="presenter"><span class="avatar">A</span><b>Ali</b> presents</div>
+    <h2>What we delivered</h2>
+    <div class="takeaways">
+      <div><b>One person stays in control</b><p>No code is written until a person approves one exact version of the requirements and the design.</p></div>
+      <div><b>Verified, not assumed</b><p>900 of 900 automated tests pass. ClubHub IAU passed 12 of 12 Docker checks with no repairs.</p></div>
+      <div><b>Safe by design</b><p>Generated code runs only in a network-free sandbox; online, each account sees only its own projects.</p></div>
+      <div><b>Honest about limits</b><p>Prototypes only, built through a reviewed runtime. Tests prove what they check.</p></div>
+    </div>
+    <aside class="notes">Ali: To sum up. First, a person approves an exact plan version before any code exists. Second, the results are verified: nine hundred automated tests, and twelve of twelve Docker checks for ClubHub with no repairs. Third, generated code is isolated and the hosted site keeps accounts private. And fourth, we are clear about what the system does not do yet.</aside>
+  </section>
+
+  <!-- 16 · Close -->
+  <section class="slide close-slide" data-stage="complete" data-presenter="Kamel" data-title="Thank you">
+    <div class="presenter"><span class="avatar">K</span><b>Kamel</b> and the team</div>
+    <h2>Thank you.<br>Questions?</h2>
+    <div class="finale3d" id="finale3d" aria-hidden="true"></div>
+    <div class="roster">
+      <div><b>Kamel</b><span>Team leader, orchestration, approvals</span></div>
+      <div><b>Hashem</b><span>Planning requirements, SRS, documentation review</span></div>
+      <div><b>Ali</b><span>Planning design, Development, providers, hosting</span></div>
+      <div><b>Bandar</b><span>Quality testing and verified evidence</span></div>
+      <div><b>Mohammed</b><span>MySQL, recovery, Docker, environments</span></div>
+    </div>
+    <div class="links">
+      <div><small>Live site</small><b>ai-agent-team-iau.netlify.app</b></div>
+      <div><small>Course repository</small><b>github.com/komail6222-png/AI-Agent-Team-Course</b></div>
+    </div>
+    <aside class="notes">Kamel: Thank you. Each of us owned one part of the system: Hashem the requirements, Ali the design, development and hosting, Bandar quality and evidence, Mohammed the database, recovery and Docker, and I coordinated the integration and approvals. We are happy to take questions, or to show the live site.</aside>
+  </section>
+
+  <div class="rail" id="rail" aria-hidden="true"></div>
+</main>
+</div>
+<div id="notes-drawer"><h4 id="notes-title"></h4><div id="notes-body"></div></div>
+<div id="help">← → move · N notes · S speaker view · F full screen</div>
+<script src="clubhub-data.js"></script>
+<script src="vendor/scenes.js"></script>
+<script src="deck.js"></script>
+</body>
+</html>

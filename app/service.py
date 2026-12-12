@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from app.agents import DevelopmentAgent, PlanningAgent, QualityAgent
 from app.artifacts import ArtifactIntegrityError, ArtifactStore, ArtifactValidationError, validate_code
-from app.db import Approval, Artifact, Event, PlanRecord, Project, ProjectOwner, ProviderCall, QualityRecord, Run, now, uid
+from app.db import Approval, Artifact, Event, PlanRecord, Project, ProjectOwner, ProviderCall, QualityRecord, Run, User, now, uid
 from app.providers import LOCAL_REASONING_STAGES, MockProvider, OllamaProvider, OpenAIProvider, ProviderError, live_messages, provider_failure, source_validation_feedback
 from app.live_control import paused
 from app.schemas import CodeOutput, Plan, SourceFile, assert_transition
@@ -90,6 +90,23 @@ class ProjectService:
             yield
         finally:
             self._owner.reset(token)
+
+    def current_owner(self):
+        return self._owner.get()
+
+    def _owner_usage(self, db):
+        """Model attempts recorded for the signed-in owner's projects; None in the single-user workspace."""
+        owner_key = self._owner.get()
+        if owner_key is None:
+            return None
+        owned = select(ProjectOwner.project_id).where(ProjectOwner.owner_key == owner_key)
+        conditions = [ProviderCall.provider != 'mock', ProviderCall.project_id.in_(owned)]
+        # Database accounts count only attempts made since the account existed, so legacy projects
+        # assigned to an administrator do not consume that account's allowance.
+        created = db.scalar(select(User.created_at).where(User.owner_key == owner_key))
+        if created is not None:
+            conditions.append(ProviderCall.created_at >= created)
+        return db.scalar(select(func.count()).select_from(ProviderCall).where(*conditions))
 
     def _owner_filter(self):
         project_owner = select(ProjectOwner.owner_key).where(ProjectOwner.project_id == Project.id).scalar_subquery()
@@ -177,6 +194,18 @@ class ProjectService:
                 with self.sessions.begin() as db:
                     existing = db.scalar(select(Project).where(
                         Project.request_key == request_key, self._owner_filter()))
+                    if owner_key is not None and not existing:
+                        owned = select(ProjectOwner.project_id).where(ProjectOwner.owner_key == owner_key)
+                        if self.provider.name != 'mock':
+                            mine = self._owner_usage(db)
+                            if mine >= self.settings.user_call_limit:
+                                raise Conflict("Your account has used its AI attempt allowance. Existing projects remain available.")
+                        if db.scalar(select(func.count()).select_from(Project).where(
+                                Project.id.in_(owned), Project.state != "deleted")) >= self.settings.user_project_limit:
+                            raise Conflict("Your account has reached its project limit. Delete an old project first.")
+                        if db.scalar(select(func.count()).select_from(Project).where(
+                                Project.id.in_(owned), Project.state.in_(ACTIVE))) >= self.settings.user_active_projects:
+                            raise Conflict("Wait for one of your running projects to finish before starting another.")
                     if existing:
                         if existing.idea != request.idea or existing.kind != request.kind or existing.web_profile != request.web_profile or self._uses_custom_api(db,existing.id)!=request.custom_api_contract or self._custom_planning_mode(db,existing.id)!=request.custom_planning:
                             raise Conflict("Request key already belongs to different project input")
@@ -536,6 +565,9 @@ class ProjectService:
         limit=self.settings.local_call_limit if local else self.settings.live_call_limit
         if max(0,limit-used)<required:
             raise Conflict(f'Custom operation needs at least {required} remaining model attempts before retries/repairs. Review usage; no request was sent and no limit was changed.')
+        mine=self._owner_usage(db)
+        if mine is not None and self.settings.user_call_limit-mine<required:
+            raise Conflict(f'Your account needs at least {required} remaining AI attempts for this operation. No request was sent.')
 
     def queue_frontend(self, project_id, request, *, dispatch=False):
         """One explicit source-only recovery from a verified passed backend, never a new approval."""
@@ -717,6 +749,10 @@ class ProjectService:
                             if attempt:
                                 detail += " Previous attempt: " + str(last_error)
                             raise ProviderError(detail)
+                        mine = self._owner_usage(db)
+                        if mine is not None and mine >= self.settings.user_call_limit:
+                            raise ProviderError("Your account has used its AI attempt allowance. "
+                                                "Ask the team administrator to review it.")
                     record = ProviderCall(
                         id=uid(),
                         project_id=project_id,
@@ -1169,7 +1205,7 @@ class ProjectService:
                 project=self._project(db,project_id)
                 self._approved(db,project)
                 self._move(db,run,project,'testing','Quality','Checking backend API before generating browser files.')
-            result=self.quality.test(self.sandbox,self.store.directory(run_id,300+attempt))
+            result=self.quality.test(self.sandbox,self.store.directory(run_id,300+attempt),records)
             self._verify_quality_checkpoint(run_id, 300 + attempt, records)
             review=None
             failed_cases=[]
@@ -1313,7 +1349,7 @@ class ProjectService:
                 for row in artifact_rows
             ]
             self._verify_quality_checkpoint(run_id, attempt, tested_artifacts)
-        result = self.quality.test(self.sandbox, self.store.directory(run_id, attempt))
+        result = self.quality.test(self.sandbox, self.store.directory(run_id, attempt), tested_artifacts)
         self._verify_quality_checkpoint(run_id, attempt, tested_artifacts)
         evidence=result.model_dump()
         evidence["defect_report"] = build_defect_report(
@@ -1487,6 +1523,7 @@ class ProjectService:
                 ProviderCall.created_at.desc(), ProviderCall.id.desc(),
             ).limit(1))
             latest_active = bool(latest and db.get(Project, latest.project_id).state in ACTIVE)
+            mine = self._owner_usage(db)
         limit = self.settings.local_call_limit if local else self.settings.live_call_limit
         remaining = max(0, limit - used)
         state, message = "unverified", "Live AI is configured; no validated response has been received for this model."
@@ -1513,8 +1550,13 @@ class ProjectService:
                 state, message = "interrupted", "A previous request was interrupted. Review its checkpoint; the reserved attempt still counts."
         elif succeeded:
             state, message = "response_received", "A validated AI response has been received; each generated project still needs approval and tests."
+        if mine is not None and self.provider.name != "mock" and state in {"unverified", "last_request_failed", "response_received", "interrupted"}                 and mine >= self.settings.user_call_limit:
+            state, message = "exhausted", "Your account has used its AI attempt allowance. Existing projects remain available."
+        account = None if mine is None else {"attempts_used": mine, "attempt_limit": self.settings.user_call_limit,
+                                             "attempts_remaining": max(0, self.settings.user_call_limit - mine)}
         return {
             "provider": self.provider.name, "model": self.provider.model, "state": state, "message": message,
+            "account": account,
             "live_attempts_used": used, "live_attempt_limit": limit,
             "live_attempts_remaining": remaining,
             "validated_responses": succeeded if self.provider.name != "mock" else 0,

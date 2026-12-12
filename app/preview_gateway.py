@@ -12,6 +12,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 import uvicorn
 
 from app.codespace import forwarded_origin
+from app.edge_signature import HEADER as EDGE_HEADER, EdgeSignature
 from app.preview import PreviewError
 
 ORIGIN = "http://127.0.0.1:8002"
@@ -26,17 +27,20 @@ CSP = (
 def gateway_app(manager):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     hosts = ["127.0.0.1", "localhost", "testserver"]
-    preview_origin = forwarded_origin(8002)
+    workspace_origin, preview_origin = forwarded_origin(8000), forwarded_origin(8002)
     allowed_origins = {ORIGIN, "http://localhost:8002"}
     policy = CSP
     if preview_origin:
         hosts.append(urlsplit(preview_origin).hostname)
         allowed_origins = {preview_origin}
-        policy = CSP.replace("http://127.0.0.1:8000 http://localhost:8000", forwarded_origin(8000))
+        policy = CSP.replace("http://127.0.0.1:8000 http://localhost:8000", workspace_origin)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
+    edge = EdgeSignature.from_environment()
 
     @app.middleware("http")
     async def headers(request, call_next):
+        if edge is not None and not edge.valid(request.headers.get(EDGE_HEADER)):
+            return JSONResponse({"detail": "Requests must arrive through the hosted proxy"}, status_code=403)
         if request.method == "POST" and request.headers.get("origin") not in allowed_origins:
             return JSONResponse({"detail": "Cross-origin preview mutation refused"}, status_code=403)
         response = await call_next(request)

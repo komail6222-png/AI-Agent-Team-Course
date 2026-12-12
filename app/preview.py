@@ -6,15 +6,14 @@ from html.parser import HTMLParser
 import json
 import posixpath
 from pathlib import Path
-import subprocess
 from tempfile import TemporaryDirectory
-from threading import Lock, Thread
+from threading import Lock
 from time import monotonic
 from urllib.parse import urlsplit
 from uuid import uuid4
 
 from app.artifacts import ArtifactIntegrityError, read_artifact_bytes
-from app.sandbox import DockerSandbox
+from app.sandbox import DockerSandbox, PreviewExecutionError
 
 
 class PreviewError(ValueError):
@@ -74,19 +73,24 @@ class SafeHTML(HTMLParser):
 
 
 class PreviewManager:
-    def __init__(self, settings):
-        self.sandbox = DockerSandbox(settings)
+    def __init__(self, settings, sandbox=None):
+        self.sandbox = sandbox if sandbox is not None else DockerSandbox(settings)
         self.sessions = {}
         self.lock = Lock()
         self.worker = Lock()
 
-    def create(self, directory, interactive=False, manifest=None):
+    def create(self, directory, interactive=False, manifest=None, owner=None):
         with self.lock:
             self.sessions = {key: value for key, value in self.sessions.items() if monotonic() - value["created"] < value.get('ttl',600)}
+            if owner is not None:
+                # Signed-in users replace their own oldest preview instead of blocking everyone else.
+                mine = sorted((value['created'], key) for key, value in self.sessions.items() if value.get('owner') == owner)
+                for _, key in mine[:max(0, len(mine) - 1)]:
+                    self.sessions.pop(key, None)
             if len(self.sessions) >= 4:
                 raise PreviewError("Four previews are open. Close one or wait for it to expire. Interactive previews can last up to one hour.")
             key = uuid4().hex
-            self.sessions[key] = {"directory": directory, "created": monotonic(), "data": {}, "requests": 0,
+            self.sessions[key] = {"directory": directory, "created": monotonic(), "data": {}, "requests": 0, 'owner': owner,
                                   'interactive':interactive,'manifest':dict(manifest) if manifest is not None else None,
                                   'ttl':3600 if interactive else 600,
                                   'limit':240 if interactive else 40}
@@ -111,9 +115,21 @@ class PreviewManager:
                 raise PreviewError('Unsupported asset')
             return mime,content
 
-    def close(self, key):
+    def owned(self, key, owner):
         with self.lock:
+            session = self.sessions.get(key)
+            return owner is None or (session is not None and session.get('owner') == owner)
+
+    def close(self, key, owner=None):
+        """Close a preview. Signed-in users can only close their own sessions."""
+        with self.lock:
+            session = self.sessions.get(key)
+            if session is None:
+                return owner is None
+            if owner is not None and session.get('owner') != owner:
+                return False
             self.sessions.pop(key, None)
+            return True
 
     def render(self, key, method, path, query="", body="", interactive=False):
         if method not in {"GET", "POST"} or len(body.encode()) > 16000 or len(query) > 4000 or len(path) > 500:
@@ -122,9 +138,7 @@ class PreviewManager:
         # three seconds; queue briefly instead of failing a valid page load. Execution stays serial and bounded.
         if not self.worker.acquire(timeout=30):
             raise PreviewError("Another isolated preview request is running. Try again shortly.")
-        name, process = "agent-preview-" + uuid4().hex, None
         staged = None
-        captured = bytearray()
         try:
             with self.lock:
                 session = self.sessions.get(key)
@@ -148,40 +162,11 @@ class PreviewManager:
                     if target.write_bytes(content) != len(content):
                         raise PreviewError('Could not stage the tested preview files')
                 directory = verified
-            ready, message = self.sandbox.readiness()
-            if not ready:
-                raise PreviewError(message)
-            command = self.sandbox.command(directory, name)
-            command.insert(len(self.sandbox.cli()) + 1, "--interactive")
-            command[-3:] = ["python", "-I", "/opt/quality/preview.py"]
             payload = json.dumps({"method": method, "path": "/" + path.lstrip("/"), "query": query,
                                   "body": body, "data": data}).encode()
             if len(payload) > 100000:
                 raise PreviewError("Preview state exceeds its bounded storage.")
-            process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                       stderr=subprocess.DEVNULL)
-
-            def drain():
-                while chunk := process.stdout.read(4096):
-                    captured.extend(chunk[:max(0, 524288 - len(captured))])
-
-            reader = Thread(target=drain, daemon=True)
-            reader.start()
-            def send():
-                try:
-                    process.stdin.write(payload)
-                    process.stdin.close()
-                except OSError:
-                    pass
-
-            writer = Thread(target=send, daemon=True)
-            writer.start()
-            code = process.wait(timeout=20)
-            writer.join(timeout=1)
-            reader.join(timeout=2)
-            if code or len(captured) >= 524288:
-                raise PreviewError("Web preview stopped safely; the WSGI application did not produce a valid response.")
-            value = json.loads(captured)
+            value = json.loads(self.sandbox.render(directory, payload))
             response_body = base64.b64decode(value["body"], validate=True)
             if len(response_body) > 262144 or not 200 <= value["status"] <= 599:
                 raise PreviewError("Invalid preview response size or status.")
@@ -210,18 +195,11 @@ class PreviewManager:
             return value["status"], mime, response_body, location
         except PreviewError:
             raise
-        except ArtifactIntegrityError as error:
+        except (ArtifactIntegrityError, PreviewExecutionError) as error:
             raise PreviewError(str(error)) from None
-        except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
-            if process and process.poll() is None:
-                process.kill()
+        except (OSError, ValueError, KeyError, TypeError):
             raise PreviewError("Preview failed safely inside Docker. Review WSGI compatibility or restart the preview.") from None
         finally:
-            if process is not None:
-                try:
-                    subprocess.run(self.sandbox.cli() + ["rm", "-f", name], capture_output=True, timeout=10)
-                except (OSError, subprocess.TimeoutExpired):
-                    pass
             try:
                 if staged is not None:
                     staged.cleanup()

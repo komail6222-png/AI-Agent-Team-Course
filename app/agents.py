@@ -288,7 +288,9 @@ class QualityAgent:
     def custom_backend_tests(self,call,context,output):
         return custom_v2.backend_tests(call,context,output)
 
-    def test(self, sandbox, directory):
+    def test(self, sandbox, directory, manifest=None):
+        if manifest is not None and hasattr(sandbox, "check_manifest"):
+            return sandbox.check_manifest(directory, manifest)
         return sandbox.check(directory)
 
     def prepare_custom_tests(self, call, context, output):

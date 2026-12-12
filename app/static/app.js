@@ -247,6 +247,10 @@ async function api(path, body) {
         }
     }
     const data = await response.json();
+    if (response.status === 401 && data.detail === 'Authentication required') {
+        // Hosted pilot only: the signed-in session ended. Local workspaces never return this response.
+        location.assign('/login');
+    }
     if (!response.ok) {
         const failure = Error(typeof data.detail === 'string' ? data.detail : 'Please check the form fields and try again.');
         failure.status = response.status;

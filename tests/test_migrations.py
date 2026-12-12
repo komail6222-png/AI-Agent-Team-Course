@@ -32,6 +32,8 @@ def test_migration_creates_fresh_schema_and_downgrades_only_fixture(tmp_path):
         "artifacts",
         "quality_results",
         "provider_calls",
+        "users",
+        "user_sessions",
     }
     assert expected <= set(inspect(engine).get_table_names())
     engine.dispose()

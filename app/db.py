@@ -41,6 +41,25 @@ class ProjectOwner(Base):
     owner_key: Mapped[str] = mapped_column(String(64), index=True)
 
 
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    username: Mapped[str] = mapped_column(String(32), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    owner_key: Mapped[str] = mapped_column(String(64), unique=True)
+    disabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(TIMESTAMP, default=now)
+
+
+class UserSession(Base):
+    __tablename__ = "user_sessions"
+    # SHA-256 of the cookie token; the token itself is never stored.
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(TIMESTAMP, default=now)
+    expires_at: Mapped[datetime] = mapped_column(TIMESTAMP, index=True)
+
+
 class PlanRecord(Base):
     __tablename__ = "plans"
     __table_args__ = (UniqueConstraint("project_id", "version"),)

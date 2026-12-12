@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · AI Agent Team</title>
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/login.css">
+  <script src="/static/login.js" defer></script>
+</head>
+<body class="login-page">
+  <main class="login-shell">
+    <section class="login-intro" aria-labelledby="intro-title">
+      <a class="login-brand" href="/login"><span class="brand-mark">AT</span><span>AI Agent Team<small data-i18n="SOFTWARE WORKSPACE">SOFTWARE WORKSPACE</small></span></a>
+      <h1 id="intro-title" data-i18n="Your next idea. A working prototype.">Your next idea. A working prototype.</h1>
+      <p data-i18n="Three agents plan, build and test small web applications. You approve every plan before any code is written.">Three agents plan, build and test small web applications. You approve every plan before any code is written.</p>
+      <ul class="login-points">
+        <li data-i18n="Your projects are private to your account">Your projects are private to your account</li>
+        <li data-i18n="Generated code runs only in an isolated sandbox">Generated code runs only in an isolated sandbox</li>
+        <li data-i18n="Each account has a fair AI usage allowance">Each account has a fair AI usage allowance</li>
+      </ul>
+      <p class="login-course">CSC 305 · Imam Abdulrahman Bin Faisal University</p>
+    </section>
+    <section class="login-card" aria-labelledby="form-title">
+      <div class="login-top">
+        <div class="login-tabs" role="tablist">
+          <button type="button" role="tab" id="tab-signin" aria-selected="true" aria-controls="auth-form" data-i18n="Sign in">Sign in</button>
+          <button type="button" role="tab" id="tab-register" aria-selected="false" aria-controls="auth-form" data-i18n="Create account">Create account</button>
+        </div>
+        <button type="button" id="login-language" class="secondary compact">العربية</button>
+      </div>
+      <h2 id="form-title" data-i18n="Welcome back">Welcome back</h2>
+      <form id="auth-form" novalidate>
+        <label for="username" data-i18n="Username">Username</label>
+        <input id="username" name="username" autocomplete="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{2,31}" spellcheck="false" autocapitalize="none">
+        <label for="password" data-i18n="Password">Password</label>
+        <div class="password-row">
+          <input id="password" name="password" type="password" autocomplete="current-password" required minlength="10" maxlength="128">
+          <button type="button" id="show-password" class="secondary compact" aria-pressed="false" data-i18n="Show">Show</button>
+        </div>
+        <p id="password-hint" class="login-hint" hidden data-i18n="At least 10 characters, not containing your username.">At least 10 characters, not containing your username.</p>
+        <div id="invite-row" hidden>
+          <label for="invite" data-i18n="Invitation code">Invitation code</label>
+          <input id="invite" name="invite_code" autocomplete="off" maxlength="128" spellcheck="false">
+          <p class="login-hint" data-i18n="Ask your team leader for the class invitation code.">Ask your team leader for the class invitation code.</p>
+        </div>
+        <p id="auth-error" class="login-error" role="alert" hidden></p>
+        <button id="auth-submit" type="submit" data-i18n="Sign in">Sign in</button>
+      </form>
+      <p id="closed-note" class="login-hint" hidden data-i18n="New accounts are created by the team administrator.">New accounts are created by the team administrator.</p>
+    </section>
+  </main>
+</body>
+</html>

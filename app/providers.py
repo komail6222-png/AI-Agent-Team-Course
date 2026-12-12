@@ -18,6 +18,7 @@ from openai import (
     RateLimitError,
 )
 
+from app.config import OPENAI_COMPATIBLE_ENDPOINTS
 from app.schemas import CodeOutput, Documentation, Plan, Requirement, SourceFile, StrictModel
 from pydantic import Field, ValidationError
 from app.local_tokenizer import count_local_tokens
@@ -398,6 +399,10 @@ class OpenAIProvider:
     def __init__(self, settings):
         self.settings = settings
         self.model = settings.openai_model
+        # One adapter, two reviewed endpoints. The ledger records the actual vendor, never a relabel.
+        # Explicit so an ambient OPENAI_BASE_URL can never redirect requests past Settings validation.
+        self.base_url = settings.openai_base_url or "https://api.openai.com/v1"
+        self.name = OPENAI_COMPATIBLE_ENDPOINTS[settings.openai_base_url]
 
     def complete(self, stage, schema, context, system):
         if not self.settings.openai_api_key:
@@ -405,6 +410,7 @@ class OpenAIProvider:
         messages = live_messages(schema, context, system, self.settings.live_input_max_bytes)
         client = OpenAI(
             api_key=self.settings.openai_api_key,
+            base_url=self.base_url,
             timeout=self.settings.provider_timeout_seconds,
             max_retries=0,
         )
